@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useAuth, AUTHORIZED_EMAIL, AUTHORIZED_PASSWORD } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { 
@@ -8,11 +8,7 @@ import {
   ChevronLeft, 
   ChevronRight, 
   Lock, 
-  Mail, 
-  Eye, 
-  EyeOff, 
   CheckCircle2, 
-  AlertCircle, 
   Sparkles, 
   BookOpen, 
   ShieldCheck, 
@@ -97,10 +93,11 @@ const HERO_SLIDES: SlideData[] = [
 
 interface HomepageViewProps {
   onEnterDashboard?: () => void;
+  onOpenAuth?: () => void;
 }
 
-export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) => {
-  const { login, quickDemoLogin, isAuthenticated, user } = useAuth();
+export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard, onOpenAuth }) => {
+  const { isAuthenticated } = useAuth();
   const { language, toggleLanguage, isRTL } = useLanguage();
   const { isDark } = useTheme();
 
@@ -108,15 +105,6 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
-
-  // Form State
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
 
   // Touch Swipe State
   const touchStartXRef = useRef<number | null>(null);
@@ -175,66 +163,6 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
   const handlePrevSlide = useCallback(() => {
     setCurrentSlideIndex((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
   }, []);
-
-  const handleQuickFill = () => {
-    setEmail(AUTHORIZED_EMAIL);
-    setPassword(AUTHORIZED_PASSWORD);
-    setErrorMessage(null);
-  };
-
-  const handleQuickSupervisorLogin = () => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    setTimeout(() => {
-      quickDemoLogin();
-      setIsLoading(false);
-      setIsSuccess(true);
-      if (onEnterDashboard) {
-        setTimeout(onEnterDashboard, 500);
-      }
-    }, 350);
-  };
-
-  const handleSubmitLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSuccess || isLoading) return;
-
-    setErrorMessage(null);
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPass = password.trim();
-
-    if (!cleanEmail || !cleanPass) {
-      setErrorMessage(
-        language === 'ar'
-          ? 'يرجى إدخال البريد الإلكتروني المعتمد وكلمة المرور للمتابعة.'
-          : 'Please enter both your institutional email and password.'
-      );
-      return;
-    }
-
-    setIsLoading(true);
-
-    setTimeout(() => {
-      if (cleanEmail === AUTHORIZED_EMAIL.toLowerCase() && cleanPass === AUTHORIZED_PASSWORD) {
-        setIsLoading(false);
-        setIsSuccess(true);
-        setTimeout(() => {
-          login(cleanEmail, cleanPass);
-          setIsLoginModalOpen(false);
-          if (onEnterDashboard) {
-            onEnterDashboard();
-          }
-        }, 700);
-      } else {
-        setIsLoading(false);
-        setErrorMessage(
-          language === 'ar'
-            ? 'بيانات الدخول غير صحيحة. يرجى مراجعة البريد الإلكتروني وكلمة المرور المعتمدة.'
-            : 'Invalid institutional credentials. Please verify your email and password.'
-        );
-      }
-    }, 450);
-  };
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
@@ -327,10 +255,13 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
                 {language === 'ar' ? 'منهج الصف الخامس' : 'Class Five Scope'}
               </button>
               <button 
-                onClick={() => scrollToSection('portal')} 
+                onClick={() => {
+                  if (onOpenAuth) onOpenAuth();
+                  else if (onEnterDashboard) onEnterDashboard();
+                }} 
                 className="hover:text-[#df9b52] transition-colors cursor-pointer"
               >
-                {language === 'ar' ? 'بوابة المعلمين' : 'Faculty Portal'}
+                {language === 'ar' ? 'تسجيل الدخول' : 'Sign In'}
               </button>
             </div>
 
@@ -374,11 +305,17 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
                 </button>
               ) : (
                 <button
-                  onClick={() => scrollToSection('portal')}
+                  onClick={() => {
+                    if (onOpenAuth) {
+                      onOpenAuth();
+                    } else if (onEnterDashboard) {
+                      onEnterDashboard();
+                    }
+                  }}
                   className="bg-[#3b2317] hover:bg-[#523120] text-[#faedd9] text-xs font-bold px-3.5 sm:px-4 py-2 rounded-lg transition-all shadow-sm flex items-center gap-1.5 cursor-pointer min-h-[40px] border border-[#df9b52]/40"
                 >
                   <Lock className="h-3.5 w-3.5 text-[#df9b52]" />
-                  <span>{language === 'ar' ? 'تسجيل الدخول' : 'Faculty Sign In'}</span>
+                  <span>{language === 'ar' ? 'تسجيل الدخول' : 'Sign In'}</span>
                 </button>
               )}
 
@@ -431,10 +368,18 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
                 {language === 'ar' ? 'منهج الصف الخامس' : 'Class Five Scope'}
               </button>
               <button 
-                onClick={() => scrollToSection('portal')} 
+                onClick={() => {
+                  if (onOpenAuth) {
+                    setIsMobileMenuOpen(false);
+                    onOpenAuth();
+                  } else if (onEnterDashboard) {
+                    setIsMobileMenuOpen(false);
+                    onEnterDashboard();
+                  }
+                }} 
                 className="block w-full text-left rtl:text-right px-3 py-2 rounded-lg text-xs font-bold text-[#df9b52] hover:bg-black/5"
               >
-                {language === 'ar' ? 'بوابة المعلمين' : 'Faculty Portal'}
+                {language === 'ar' ? 'تسجيل الدخول' : 'Sign In'}
               </button>
             </motion.div>
           )}
@@ -562,7 +507,13 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
               </button>
             ) : (
               <button
-                onClick={() => scrollToSection('portal')}
+                onClick={() => {
+                  if (onOpenAuth) {
+                    onOpenAuth();
+                  } else if (onEnterDashboard) {
+                    onEnterDashboard();
+                  }
+                }}
                 className="inline-flex items-center justify-center gap-1.5 bg-[#df9b52] hover:bg-[#c9873d] text-[#1b110b] font-bold text-xs px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-lg transition-all shadow-md hover:shadow-[0_0_15px_rgba(223,155,82,0.4)] cursor-pointer active:scale-98 min-h-[34px]"
               >
                 <Lock className="h-3 w-3" />
@@ -885,147 +836,40 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
       </section>
 
       {/* =========================================================================
-          6. CLEAR NEXT STEP: FACULTY PORTAL GATEWAY
+          6. ACCESS PORTAL GATEWAY (WITHOUT INLINE LOGIN FORM)
           ========================================================================= */}
-      <section id="portal" className={`py-16 sm:py-24 ${
-        isDark ? 'bg-[#0e0906]' : 'bg-[#faf7f3]'
+      <section id="portal" className={`py-16 sm:py-24 border-t ${
+        isDark ? 'bg-[#0e0906] border-[#382114]' : 'bg-[#faf7f3] border-[#ede0d4]'
       }`}>
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           
-          <div className="text-center mb-10">
-            <span className="text-xs uppercase font-extrabold tracking-widest text-[#df9b52]">
-              {language === 'ar' ? 'بوابة المعلم والإدارة' : 'Faculty Access Portal'}
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-black font-serif mt-2 tracking-tight">
-              {language === 'ar' ? 'تسجيل الدخول إلى نظام الإدارة' : 'Sign In to Al-Millah Management'}
-            </h2>
-            <p className="mt-2 text-xs sm:text-sm text-[#7c695d] dark:text-[#c4a694]">
-              {language === 'ar'
-                ? 'الوصول محصور على الكادر التعليمي والإشرافي المعتمد لأكاديمية المِلَّة.'
-                : 'Authorized supervisor and teacher credentials required to access Class Five records.'}
-            </p>
+          <div className="inline-flex items-center gap-2 mb-4 px-3.5 py-1.5 rounded-full bg-[#df9b52]/15 text-[#df9b52] border border-[#df9b52]/30 text-xs font-bold tracking-wider uppercase">
+            <ShieldCheck className="h-4 w-4" />
+            <span>{language === 'ar' ? 'بوابة الدخول الموحدة' : 'Unified Academic Portal'}</span>
           </div>
 
-          {/* Form Card */}
-          <div className={`p-6 sm:p-10 rounded-3xl border shadow-xl relative overflow-hidden transition-all ${
-            isDark 
-              ? 'bg-[#180f0a] border-[#3d2516]' 
-              : 'bg-white border-[#ebdcd0]'
-          }`}>
-            
-            {/* Quick Demo Supervisor Access Bar */}
-            <div className={`p-4 rounded-2xl mb-8 flex flex-col sm:flex-row items-center justify-between gap-4 border ${
-              isDark 
-                ? 'bg-[#24150e] border-[#df9b52]/30 text-[#faedd9]' 
-                : 'bg-[#faf4ec] border-[#df9b52]/40 text-[#1b110b]'
-            }`}>
-              <div className="flex items-center gap-3 text-center sm:text-left rtl:sm:text-right">
-                <div className="p-2 rounded-xl bg-[#df9b52]/20 text-[#df9b52] shrink-0">
-                  <Sparkles className="h-5 w-5" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-xs sm:text-sm">
-                    {language === 'ar' ? 'دخول سريع للمشرف المعتمد (Ustadh Mohd Shayau)' : 'One-Click Supervisor Access (Ustadh Mohd Shayau)'}
-                  </h4>
-                  <span className="text-[11px] text-[#8c7464] dark:text-[#c4a694]">
-                    {AUTHORIZED_EMAIL}
-                  </span>
-                </div>
-              </div>
+          <h2 className="text-2xl sm:text-4xl font-black font-serif tracking-tight text-current">
+            {language === 'ar' ? 'الدخول إلى نظام أكاديمية المِلَّة الأكاديمي' : 'Access Al-Millah Academy System'}
+          </h2>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={handleQuickFill}
-                  className="flex-1 sm:flex-initial text-xs font-bold px-3 py-2 rounded-lg border border-[#df9b52]/50 hover:bg-[#df9b52]/10 transition cursor-pointer min-h-[40px]"
-                >
-                  {language === 'ar' ? 'تعبئة الحقول' : 'Fill Form'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleQuickSupervisorLogin}
-                  disabled={isLoading}
-                  className="flex-1 sm:flex-initial bg-[#df9b52] hover:bg-[#c9873d] text-[#1b110b] text-xs font-black px-4 py-2 rounded-lg transition shadow-sm cursor-pointer min-h-[40px]"
-                >
-                  {language === 'ar' ? 'دخول فوري ←' : 'Instant Login →'}
-                </button>
-              </div>
-            </div>
+          <p className="mt-3 text-xs sm:text-sm text-[#7c695d] dark:text-[#c4a694] max-w-2xl mx-auto leading-relaxed">
+            {language === 'ar'
+              ? 'بوابة موحدة ومخصصة لمعلمي وإشراف المدرسة والطلاب لمتابعة سجلات الحفظ القرآني، والحضور اليومي، وبطاقات التقييم الرسمية.'
+              : 'A secure, role-based platform for educators, administrators, and students to access memorization logs, attendance, and official academic records.'}
+          </p>
 
-            {/* Error & Success Messages */}
-            {errorMessage && (
-              <div className="mb-6 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 text-red-800 dark:text-red-200 text-xs flex items-center gap-2 font-medium">
-                <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
-            {isSuccess && (
-              <div className="mb-6 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2 font-bold">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>{language === 'ar' ? 'تم تسجيل الدخول بنجاح! جاري تحويلك إلى لوحة الإدارة...' : 'Authenticated successfully! Redirecting to dashboard...'}</span>
-              </div>
-            )}
-
-            {/* Form */}
-            <form onSubmit={handleSubmitLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold mb-1.5 text-[#635043] dark:text-[#c4a694]">
-                  {language === 'ar' ? 'البريد الإلكتروني المعتمد للمعلّم' : 'Institutional Email Address'}
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8c7464]" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={AUTHORIZED_EMAIL}
-                    className="w-full pl-9 rtl:pl-3 rtl:pr-9 pr-3 py-2.5 rounded-xl border border-[#ebdcd0] dark:border-[#3d2516] bg-white dark:bg-[#120a06] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#df9b52]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold mb-1.5 text-[#635043] dark:text-[#c4a694]">
-                  {language === 'ar' ? 'كلمة المرور المعتمدة' : 'Password'}
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8c7464]" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-9 rtl:pl-3 rtl:pr-9 pr-10 py-2.5 rounded-xl border border-[#ebdcd0] dark:border-[#3d2516] bg-white dark:bg-[#120a06] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#df9b52]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 rtl:right-auto rtl:left-3 top-1/2 -translate-y-1/2 text-[#8c7464] hover:text-current cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={isLoading || isSuccess}
-                  className="w-full bg-[#3b2317] hover:bg-[#523120] text-[#faedd9] font-bold text-xs py-3 rounded-xl transition shadow-md flex items-center justify-center gap-2 cursor-pointer min-h-[44px] disabled:opacity-50"
-                >
-                  <Lock className="h-4 w-4 text-[#df9b52]" />
-                  <span>
-                    {isLoading 
-                      ? (language === 'ar' ? 'جاري التحقق...' : 'Authenticating...')
-                      : (language === 'ar' ? 'تسجيل الدخول إلى البوابة الأكاديمية' : 'Sign In to Faculty Portal')}
-                  </span>
-                </button>
-              </div>
-            </form>
-
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={() => {
+                if (onOpenAuth) onOpenAuth();
+                else if (onEnterDashboard) onEnterDashboard();
+              }}
+              className="inline-flex items-center justify-center gap-2 bg-[#df9b52] hover:bg-[#c9873d] text-[#1b110b] font-black text-xs sm:text-sm px-7 py-3.5 rounded-xl transition-all shadow-md hover:shadow-lg cursor-pointer min-h-[46px]"
+            >
+              <Lock className="h-4 w-4" />
+              <span>{language === 'ar' ? 'الانتقال إلى صفحة تسجيل الدخول' : 'Go to Secure Sign In'}</span>
+              <ArrowRight className={`h-4 w-4 ${isRTL ? 'rotate-180' : ''}`} />
+            </button>
           </div>
 
         </div>
@@ -1070,8 +914,14 @@ export const HomepageView: React.FC<HomepageViewProps> = ({ onEnterDashboard }) 
               <button onClick={() => scrollToSection('features')} className="hover:text-[#df9b52] cursor-pointer">
                 {language === 'ar' ? 'المميزات' : 'Features'}
               </button>
-              <button onClick={() => scrollToSection('portal')} className="hover:text-[#df9b52] cursor-pointer">
-                {language === 'ar' ? 'بوابة المعلمين' : 'Faculty Access'}
+              <button 
+                onClick={() => {
+                  if (onOpenAuth) onOpenAuth();
+                  else if (onEnterDashboard) onEnterDashboard();
+                }} 
+                className="hover:text-[#df9b52] cursor-pointer"
+              >
+                {language === 'ar' ? 'تسجيل الدخول' : 'Sign In'}
               </button>
             </div>
 

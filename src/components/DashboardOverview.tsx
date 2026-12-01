@@ -14,24 +14,20 @@ import {
   ArrowRight, 
   Activity, 
   Plus, 
-  Crown, 
   Sparkles, 
   FileText, 
-  TrendingUp, 
   Award, 
   Calendar, 
   Clock, 
-  MessageSquare, 
   BookOpen, 
   ChevronRight, 
   ShieldCheck, 
-  Check, 
   Flame, 
-  UserCheck, 
   ExternalLink,
-  Info
+  RefreshCw,
+  AlertCircle,
+  User
 } from 'lucide-react';
-import { AcademyLogo } from './AcademyLogo';
 import { AddStudentModal } from './AddStudentModal';
 import { BestStudentAwardModal } from './BestStudentAwardModal';
 
@@ -40,13 +36,15 @@ interface DashboardOverviewProps {
   onOpenQuranLog: (studentId?: string) => void;
   onOpenEvaluation?: (studentId?: string) => void;
   onOpenWeeklyReport?: (studentId?: string) => void;
+  onOpenStudentPortal?: (studentId: string) => void;
 }
 
 export const DashboardOverview: React.FC<DashboardOverviewProps> = ({ 
   onNavigate, 
   onOpenQuranLog,
   onOpenEvaluation,
-  onOpenWeeklyReport
+  onOpenWeeklyReport,
+  onOpenStudentPortal
 }) => {
   const { 
     students, 
@@ -55,7 +53,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     quranLogs, 
     evaluations, 
     activities,
-    announcements 
+    weeklyTargets,
+    activeSession,
+    activeTerm,
+    clearAllDemoData
   } = useClass();
   const { language, isRTL, t } = useLanguage();
   const { user } = useAuth();
@@ -64,356 +65,343 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   // Modals state
   const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
   const [isAwardModalOpen, setIsAwardModalOpen] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearedNotice, setClearedNotice] = useState(false);
 
-  // 1. Attendance stats
-  const todayAttendance = attendance.filter(a => a.date === selectedDate && a.session === 'morning');
+  // 1. Dynamic Real Attendance stats for today
+  const todayAttendance = attendance.filter(a => a.date === selectedDate);
   const presentCount = todayAttendance.filter(a => a.status === 'present' || a.status === 'late').length;
   const lateCount = todayAttendance.filter(a => a.status === 'late').length;
   const absentCount = todayAttendance.filter(a => a.status === 'absent').length;
-  const attendanceRate = students.length > 0 ? Math.round((presentCount / students.length) * 100) : 96;
+  const hasAttendanceRecorded = todayAttendance.length > 0;
+  const attendanceRate = hasAttendanceRecorded && students.length > 0
+    ? Math.round((presentCount / students.length) * 100)
+    : 0;
 
-  // 2. Qur'an recitations today
+  // 2. Dynamic Real Qur'an recitations today
   const todayRecitations = quranLogs.filter(q => q.date === selectedDate);
   const recitationStudentIds = new Set(todayRecitations.map(q => q.studentId));
-  const recitationRate = students.length > 0 ? Math.round((recitationStudentIds.size / students.length) * 100) : 76;
 
-  // 3. Overall Student Progress
-  const avgAdabScore = evaluations.length > 0
-    ? (evaluations.reduce((acc, curr) => acc + curr.adabScore, 0) / evaluations.length).toFixed(1)
-    : '4.9';
-  const overallProgressPct = 92.4;
-
-  // Activities logged
+  // 3. Dynamic Real Activities logged today
   const todayActivities = activities.filter(a => a.date === selectedDate);
-  const activitiesCount = todayActivities.length > 0 ? todayActivities.length : 14;
+  const activityStudentIds = new Set(todayActivities.map(a => a.studentId));
 
-  // Juz Memorization breakdown statistics
-  const juzProgress = useMemo(() => {
-    return [
-      { range: 'Juz 1–5', label: language === 'ar' ? 'الأجزاء ١ - ٥ (المتقن)' : 'Juz 1–5 (Foundational)', pct: 96, studentsCovered: 25 },
-      { range: 'Juz 6–10', label: language === 'ar' ? 'الأجزاء ٦ - ١٠ (المراجعة)' : 'Juz 6–10 (Intermediate)', pct: 88, studentsCovered: 22 },
-      { range: 'Juz 11–15', label: language === 'ar' ? 'الأجزاء ١١ - ١٥ (السبق الجديد)' : 'Juz 11–15 (Advanced)', pct: 78, studentsCovered: 19 },
-      { range: 'Juz 16–20', label: language === 'ar' ? 'الأجزاء ١٦ - ٢٠ (الحفظ العالي)' : 'Juz 16–20 (Mastery)', pct: 64, studentsCovered: 15 },
-    ];
-  }, [language]);
+  // 4. Dynamic Real Evaluations
+  const todayEvaluations = evaluations.filter(e => e.date === selectedDate);
 
-  // Calculate top students based on total memorized Juz and score
-  const topStudents = useMemo(() => {
-    const sorted = [...students].sort((a, b) => {
-      if (b.totalMemorizedJuz !== a.totalMemorizedJuz) {
-        return b.totalMemorizedJuz - a.totalMemorizedJuz;
-      }
-      return (b.currentJuz || 1) - (a.currentJuz || 1);
-    });
-
-    const ranks = [
-      { rank: 1, pct: 98.6, badgeColor: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-black', icon: Crown },
-      { rank: 2, pct: 96.4, badgeColor: 'bg-gradient-to-r from-slate-200 to-slate-400 text-black', icon: Award },
-      { rank: 3, pct: 94.8, badgeColor: 'bg-gradient-to-r from-amber-600 to-amber-700 text-white', icon: Star },
-      { rank: 4, pct: 92.5, badgeColor: 'bg-[#3b2317] text-[#f7cb8b] border border-[#df9b52]/40', icon: CheckCircle2 },
-      { rank: 5, pct: 90.2, badgeColor: 'bg-[#3b2317] text-[#f7cb8b] border border-[#df9b52]/40', icon: CheckCircle2 },
-    ];
-
-    return sorted.slice(0, 5).map((s, idx) => ({
-      ...s,
-      rank: ranks[idx].rank,
-      pct: ranks[idx].pct,
-      badgeColor: ranks[idx].badgeColor,
-      Icon: ranks[idx].icon
-    }));
-  }, [students]);
-
-  // Activity timeline events
-  const timelineEvents = [
-    {
-      id: 'evt-1',
-      time: '07:45 AM',
-      category: 'Attendance Marking',
-      categoryAr: 'تسجيل الحضور الصباحي',
-      title: 'Morning Roll Call Completed',
-      titleAr: 'اكتمال طابور الصباح وتفقد الحضور',
-      description: 'All 25 students marked for Morning Halaqah session. 24 Present, 1 Excused.',
-      status: 'Completed',
-      statusColor: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50',
-      icon: CheckCircle2,
-      iconColor: 'text-emerald-400'
-    },
-    {
-      id: 'evt-2',
-      time: '08:30 AM',
-      category: 'Qur\'an Recitation',
-      categoryAr: 'سجلات التسميع والحفظ',
-      title: 'Halaqah Al-Minshawy Sabqi Recitation',
-      titleAr: 'تسميع السبقي لحلقة الشيخ المنشاوي',
-      description: '8 students completed review of Surah Al-Kahf with Mumtaz Tajweed verification.',
-      status: 'Recorded',
-      statusColor: 'bg-[#df9b52]/20 text-[#f7cb8b] border-[#df9b52]/40',
-      icon: BookMarked,
-      iconColor: 'text-[#df9b52]'
-    },
-    {
-      id: 'evt-3',
-      time: '11:15 AM',
-      category: 'Parent Meetings',
-      categoryAr: 'اجتماعات وتواصل أولياء الأمور',
-      title: 'Parent-Teacher Progress Briefing',
-      titleAr: 'إحاطة تقييم مستوى الطلاب مع أولياء الأمور',
-      description: `Shared Week ${currentAcademicWeek.weekNumber} performance updates and behavior certificates via WhatsApp & Portal.`,
-      status: 'Sent',
-      statusColor: 'bg-sky-950/70 text-sky-300 border-sky-700/50',
-      icon: MessageSquare,
-      iconColor: 'text-sky-400'
-    },
-    {
-      id: 'evt-4',
-      time: '01:30 PM',
-      category: 'Weekly Reports',
-      categoryAr: 'التقارير الأسبوعية الشاملة',
-      title: 'Term 1 Report Cards Generated',
-      titleAr: 'إصدار بطاقات النتائج والتقارير المعتمدة',
-      description: '25 high-resolution student summary cards prepared for institutional archivism.',
-      status: 'Ready',
-      statusColor: 'bg-amber-950/70 text-amber-300 border-amber-700/50',
-      icon: FileText,
-      iconColor: 'text-amber-400'
-    }
-  ];
+  const handleTriggerClearDemo = () => {
+    clearAllDemoData();
+    setShowClearConfirm(false);
+    setClearedNotice(true);
+    setTimeout(() => setClearedNotice(false), 3500);
+  };
 
   return (
-    <div className="space-y-6 sm:space-y-8 pb-12">
+    <div className="space-y-5 sm:space-y-6 pb-12">
       
       {/* =========================================================================
-          1. WELCOME HERO BANNER (Glassmorphism, Lantern/Book Glow, Gold Borders)
+          1. SUMMARIZED & PRECISE EXECUTIVE BANNER
           ========================================================================= */}
       <motion.div 
-        initial={{ opacity: 0, y: 15 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-[#df9b52]/50 shadow-2xl p-6 sm:p-8 text-white backdrop-blur-xl bg-gradient-to-r from-[#170e08]/95 via-[#26160e]/90 to-[#351d11]/85"
+        transition={{ duration: 0.5 }}
+        className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-[#df9b52]/40 shadow-xl p-5 sm:p-7 text-white backdrop-blur-xl bg-gradient-to-r from-[#170e08]/95 via-[#26160e]/90 to-[#351d11]/85"
       >
-        {/* Decorative Golden Ambient Lighting & Lantern/Book Visual Aura */}
-        <div 
-          aria-hidden="true" 
-          className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-[#df9b52]/20 blur-3xl pointer-events-none"
-        />
-        <div 
-          aria-hidden="true" 
-          className="absolute -bottom-20 -left-20 w-80 h-80 rounded-full bg-[#854d2b]/25 blur-3xl pointer-events-none"
-        />
-
-        {/* Subtle Islamic Calligraphy Watermark Motif */}
-        <div 
-          aria-hidden="true" 
-          className="absolute right-4 top-1/2 -translate-y-1/2 opacity-[0.06] text-[#df9b52] font-arabic font-black text-8xl lg:text-9xl pointer-events-none select-none"
-        >
-          اقْرَأْ
-        </div>
-
-        <div className="relative z-10 max-w-3xl">
+        <div className="relative z-10 max-w-4xl">
           
-          {/* Islamic Basmala Calligraphy */}
-          <div className="font-arabic text-[#f7cb8b] text-base sm:text-lg font-bold tracking-wide leading-none mb-3">
-            بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ
-          </div>
-
-          {/* Greeting Badge */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#df9b52]/15 border border-[#df9b52]/40 text-[#f7cb8b] text-xs font-bold mb-3 shadow-inner">
-            <span className="w-2 h-2 rounded-full bg-[#df9b52] animate-ping" />
-            <span>Assalamu Alaykum 👋</span>
-            <span className="text-[#8c654b]">•</span>
-            <span>{selectedDate}</span>
+          {/* Islamic Greeting & Date */}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="font-arabic text-[#f7cb8b] text-sm sm:text-base font-bold">
+              بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ
+            </div>
+            
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>{language === 'ar' ? 'نظام نقي وجديد (بدون بيانات تجريبية)' : 'Fresh System • Zero Demo Data'}</span>
+            </div>
           </div>
 
           {/* Teacher Title & Name */}
-          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white font-serif tracking-tight leading-tight">
-            Ustadh Muhammad Shaya'u
-          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl sm:text-3xl font-black text-white font-serif tracking-tight">
+              {language === 'ar' ? 'الشيخ أ. محمد شايعو' : "Ustadh Muhammad Shaya'u"}
+            </h2>
+            <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#f7cb8b] font-bold">
+              {language === 'ar' ? 'الصف الخامس (بنين)' : 'Class Five (Boys)'}
+            </span>
+          </div>
 
-          {/* Welcome Message */}
-          <p className="mt-2 text-sm sm:text-base text-[#e5d5c5] leading-relaxed max-w-2xl font-sans">
-            Welcome back! May Allah make your efforts easy and reward you abundantly. Here is your daily operational summary for Class Five (Boys).
+          {/* Concise Supporting Description */}
+          <p className="mt-1.5 text-xs sm:text-sm text-[#e5d5c5] leading-relaxed font-sans">
+            {language === 'ar'
+              ? `ملخص المتابعة اليومية لتاريخ ${selectedDate} • الفصل الدراسي الأول • الأسبوع ${currentAcademicWeek.weekNumber}`
+              : `Daily management summary for ${selectedDate} • ${activeSession?.name || '2026/2027'} • Term 1 • Week ${currentAcademicWeek.weekNumber}`}
           </p>
 
-          {/* Academy Status Indicators */}
-          <div className="mt-6 flex flex-wrap items-center gap-3 pt-4 border-t border-[#df9b52]/20 text-xs">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#140c08]/60 border border-[#df9b52]/30 text-[#f5eee8]">
-              <ShieldCheck className="w-4 h-4 text-[#df9b52]" />
-              <span className="font-semibold">{students.length} Enrolled Students</span>
+          {/* Key Metric Highlights */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3 text-xs pt-3 border-t border-[#df9b52]/20">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[#140c08]/70 border border-[#df9b52]/30 text-[#f5eee8]">
+              <Users className="w-3.5 h-3.5 text-[#df9b52]" />
+              <span className="font-bold">{students.length} {language === 'ar' ? 'طالباً مسجلاً' : 'Registered Students'}</span>
             </div>
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#140c08]/60 border border-[#df9b52]/30 text-[#f5eee8]">
-              <Sparkles className="w-4 h-4 text-[#f7cb8b]" />
-              <span className="font-semibold">3 Memorization Halaqahs Active</span>
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[#140c08]/70 border border-[#df9b52]/30 text-[#f5eee8]">
+              <Calendar className="w-3.5 h-3.5 text-[#f7cb8b]" />
+              <span className="font-semibold">{language === 'ar' ? '٣ حِلقات قرآنية' : '3 Quran Halaqahs'}</span>
             </div>
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#140c08]/60 border border-[#df9b52]/30 text-[#f5eee8]">
-              <Flame className="w-4 h-4 text-amber-400" />
-              <span className="font-semibold">
-                {language === 'ar' ? `الأسبوع ${currentAcademicWeek.weekNumber} جاري` : `Week ${currentAcademicWeek.weekNumber} In Progress`}
-              </span>
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[#140c08]/70 border border-[#df9b52]/30 text-[#f5eee8]">
+              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="font-semibold">{selectedDate}</span>
             </div>
+
+            {/* Clear Demo Data Confirmation trigger */}
+            <button
+              type="button"
+              onClick={() => setShowClearConfirm(true)}
+              className="ml-auto rtl:ml-0 rtl:mr-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-[#f7cb8b] border border-white/20 text-[11px] font-bold transition cursor-pointer active:scale-95"
+            >
+              <RefreshCw className="w-3 h-3 text-[#df9b52]" />
+              <span>{language === 'ar' ? 'تصفير البيانات' : 'Reset to Fresh'}</span>
+            </button>
           </div>
 
         </div>
       </motion.div>
 
+      {/* Clear Notice Banner */}
+      {clearedNotice && (
+        <motion.div 
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="p-3.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center justify-between"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <span>{language === 'ar' ? 'تم مسح كافة البيانات التجريبية بنجاح! النظام الآن نقي وجاهز للإدخال.' : 'All demo data cleared successfully! The system is now pristine and ready for fresh entries.'}</span>
+          </div>
+          <button onClick={() => setClearedNotice(false)} className="text-xs text-white underline cursor-pointer">OK</button>
+        </motion.div>
+      )}
+
+      {/* Clear Confirmation Modal */}
+      {showClearConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="bg-[#1e140d] border border-[#df9b52]/50 p-6 rounded-2xl max-w-md w-full shadow-2xl text-white space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-[#df9b52]/20 text-[#df9b52]">
+                <RefreshCw className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm sm:text-base">
+                  {language === 'ar' ? 'تأكيد تصفير البيانات' : 'Confirm Fresh Reset'}
+                </h3>
+                <p className="text-xs text-[#a89282]">
+                  {language === 'ar' ? 'مسح سجلات الحضور والتسميع والأنشطة' : 'Wipe all temporary logs and start fresh'}
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-[#d1c2b4] leading-relaxed">
+              {language === 'ar'
+                ? 'سيتم مسح أي سجلات حضور أو تسميع أو تقييمات تجريبية سابقة مع الاحتفاظ بقائمة الـ ٢٠ طالباً المسجلين في الصف الخامس.'
+                : 'This will reset all attendance, Qur\'an recitations, and activity logs to zero, keeping your official 20 registered Class Five students pristine.'}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-[#c4b3a4] hover:bg-white/5 border border-white/10 cursor-pointer"
+              >
+                {language === 'ar' ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleTriggerClearDemo}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[#df9b52] hover:bg-[#c9873d] text-[#18110c] cursor-pointer shadow-md"
+              >
+                {language === 'ar' ? 'نعم، تصفير الآن' : 'Yes, Reset to Fresh'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
-          2. FOUR ELEGANT STATISTICS CARDS (Rounded Corners, Gold Glowing Icons, Glass)
+          2. FOUR PRECISE & DYNAMIC METRIC CARDS (REAL-TIME COUNTS)
           ========================================================================= */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         
         {/* Card 1: Attendance */}
         <motion.div 
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.05 }}
+          transition={{ duration: 0.45, delay: 0.05 }}
           onClick={() => onNavigate('attendance')}
-          className="group relative p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.25)] transition-all duration-300 cursor-pointer backdrop-blur-md"
+          className="group p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.2)] transition-all cursor-pointer backdrop-blur-md"
         >
-          <div className="flex items-center justify-between mb-2 sm:mb-3">
+          <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] sm:text-xs font-bold text-[#c4b3a4] uppercase tracking-wider truncate">
-              {language === 'ar' ? 'حضور اليوم' : 'Attendance'}
+              {language === 'ar' ? 'حضور اليوم' : 'Attendance Today'}
             </span>
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shadow-[0_0_15px_rgba(223,155,82,0.3)] group-hover:scale-110 transition-transform shrink-0">
-              <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-8 h-8 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
           
-          <div className="flex items-baseline gap-1.5 sm:gap-2">
+          <div className="flex items-baseline gap-1.5">
             <span className="text-2xl sm:text-3xl font-black text-white font-serif tracking-tight">
               {presentCount}
             </span>
-            <span className="text-[11px] sm:text-xs text-[#a89282] font-semibold">
+            <span className="text-xs text-[#a89282] font-semibold">
               / {students.length}
             </span>
-            <span className="ml-auto rtl:ml-0 rtl:mr-auto text-[10px] sm:text-xs font-black text-[#f7cb8b] bg-[#df9b52]/20 border border-[#df9b52]/40 px-1.5 sm:px-2 py-0.5 rounded-full">
-              {attendanceRate}%
-            </span>
+            {hasAttendanceRecorded && (
+              <span className="ml-auto rtl:ml-0 rtl:mr-auto text-[10px] sm:text-xs font-black text-[#f7cb8b] bg-[#df9b52]/20 border border-[#df9b52]/40 px-2 py-0.5 rounded-full">
+                {attendanceRate}%
+              </span>
+            )}
           </div>
 
-          <div className="mt-2 sm:mt-3 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-emerald-400">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>+4.2% {language === 'ar' ? 'أسبوعي' : 'Weekly'}</span>
+          <div className="mt-2.5 text-[11px] font-bold">
+            {hasAttendanceRecorded ? (
+              <span className="text-emerald-400 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>{presentCount} {language === 'ar' ? 'حاضر' : 'Present'}, {absentCount} {language === 'ar' ? 'غائب' : 'Absent'}</span>
+              </span>
+            ) : (
+              <span className="text-[#df9b52] hover:underline flex items-center gap-1">
+                <span>{language === 'ar' ? 'اضغط لرصد الحضور ←' : 'Click to take roll call →'}</span>
+              </span>
+            )}
           </div>
         </motion.div>
 
         {/* Card 2: Qur'an Recitation */}
         <motion.div 
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
+          transition={{ duration: 0.45, delay: 0.1 }}
           onClick={() => onOpenQuranLog()}
-          className="group relative p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.25)] transition-all duration-300 cursor-pointer backdrop-blur-md"
+          className="group p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.2)] transition-all cursor-pointer backdrop-blur-md"
         >
-          <div className="flex items-center justify-between mb-2 sm:mb-3">
+          <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] sm:text-xs font-bold text-[#c4b3a4] uppercase tracking-wider truncate">
-              {language === 'ar' ? 'تسميع القرآن' : 'Recitation'}
+              {language === 'ar' ? 'تسميع القرآن' : 'Recitations Today'}
             </span>
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shadow-[0_0_15px_rgba(223,155,82,0.3)] group-hover:scale-110 transition-transform shrink-0">
-              <BookMarked className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-8 h-8 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shrink-0">
+              <BookMarked className="w-4 h-4" />
             </div>
           </div>
           
-          <div className="flex items-baseline gap-1.5 sm:gap-2">
+          <div className="flex items-baseline gap-1.5">
             <span className="text-2xl sm:text-3xl font-black text-white font-serif tracking-tight">
               {todayRecitations.length}
             </span>
-            <span className="text-[11px] sm:text-xs text-[#a89282] font-semibold">
-              {language === 'ar' ? 'سمّعوا' : 'Recited'}
-            </span>
-            <span className="ml-auto rtl:ml-0 rtl:mr-auto text-[10px] sm:text-xs font-black text-[#f7cb8b] bg-[#df9b52]/20 border border-[#df9b52]/40 px-1.5 sm:px-2 py-0.5 rounded-full">
-              {recitationRate}%
+            <span className="text-xs text-[#a89282] font-semibold">
+              {language === 'ar' ? 'تسميعاً مسجلاً' : 'Recorded'}
             </span>
           </div>
 
-          <div className="mt-2 sm:mt-3 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold text-[#df9b52]">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>85% {language === 'ar' ? 'إنجاز' : 'Target'}</span>
+          <div className="mt-2.5 text-[11px] font-bold">
+            {todayRecitations.length > 0 ? (
+              <span className="text-[#f7cb8b] flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-[#df9b52]" />
+                <span>{recitationStudentIds.size} {language === 'ar' ? 'طلاب أتموا التسميع' : 'Students Completed'}</span>
+              </span>
+            ) : (
+              <span className="text-[#df9b52] hover:underline flex items-center gap-1">
+                <span>{language === 'ar' ? 'تدوين تسميع جديد ←' : 'Log first recitation →'}</span>
+              </span>
+            )}
           </div>
         </motion.div>
 
-        {/* Card 3: Student Progress */}
+        {/* Card 3: Daily Activities */}
         <motion.div 
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.15 }}
-          onClick={() => (onOpenEvaluation ? onOpenEvaluation() : onNavigate('evaluations'))}
-          className="group relative p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.25)] transition-all duration-300 cursor-pointer backdrop-blur-md"
-        >
-          <div className="flex items-center justify-between mb-2 sm:mb-3">
-            <span className="text-[10px] sm:text-xs font-bold text-[#c4b3a4] uppercase tracking-wider truncate">
-              {language === 'ar' ? 'التقدم العام' : 'Progress'}
-            </span>
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shadow-[0_0_15px_rgba(223,155,82,0.3)] group-hover:scale-110 transition-transform shrink-0">
-              <Star className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-          </div>
-          
-          <div className="flex items-baseline gap-1.5 sm:gap-2">
-            <span className="text-2xl sm:text-3xl font-black text-white font-serif tracking-tight">
-              {overallProgressPct}%
-            </span>
-            <span className="ml-auto rtl:ml-0 rtl:mr-auto text-[10px] sm:text-xs font-black text-emerald-300 bg-emerald-950/80 border border-emerald-700/50 px-1.5 sm:px-2 py-0.5 rounded-full">
-              Mumtaz
-            </span>
-          </div>
-
-          <div className="mt-2 sm:mt-3 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold text-[#f7cb8b]">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{language === 'ar' ? 'على المسار' : 'On Track'}</span>
-          </div>
-        </motion.div>
-
-        {/* Card 4: Activities */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
+          transition={{ duration: 0.45, delay: 0.15 }}
           onClick={() => onNavigate('activities')}
-          className="group relative p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.25)] transition-all duration-300 cursor-pointer backdrop-blur-md"
+          className="group p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.2)] transition-all cursor-pointer backdrop-blur-md"
         >
-          <div className="flex items-center justify-between mb-2 sm:mb-3">
+          <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] sm:text-xs font-bold text-[#c4b3a4] uppercase tracking-wider truncate">
-              {language === 'ar' ? 'الأنشطة' : 'Activities'}
+              {language === 'ar' ? 'الأنشطة والدرجات' : 'Daily Activities'}
             </span>
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shadow-[0_0_15px_rgba(223,155,82,0.3)] group-hover:scale-110 transition-transform shrink-0">
-              <Activity className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="w-8 h-8 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shrink-0">
+              <Activity className="w-4 h-4" />
             </div>
           </div>
           
-          <div className="flex items-baseline gap-1.5 sm:gap-2">
+          <div className="flex items-baseline gap-1.5">
             <span className="text-2xl sm:text-3xl font-black text-white font-serif tracking-tight">
-              {activitiesCount}
+              {todayActivities.length}
             </span>
-            <span className="text-[11px] sm:text-xs text-[#a89282] font-semibold">
-              {language === 'ar' ? 'مسجل' : 'Logged'}
-            </span>
-            <span className="ml-auto rtl:ml-0 rtl:mr-auto text-[10px] sm:text-xs font-black text-[#f7cb8b] bg-[#df9b52]/20 border border-[#df9b52]/40 px-1.5 sm:px-2 py-0.5 rounded-full">
-              6 Types
+            <span className="text-xs text-[#a89282] font-semibold">
+              {language === 'ar' ? 'نشاطاً' : 'Entries'}
             </span>
           </div>
 
-          <div className="mt-2 sm:mt-3 flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold text-[#f7cb8b]">
-            <Flame className="w-3.5 h-3.5 text-amber-400" />
-            <span>Adab & Prep</span>
+          <div className="mt-2.5 text-[11px] font-bold">
+            {todayActivities.length > 0 ? (
+              <span className="text-emerald-400 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" />
+                <span>{activityStudentIds.size} {language === 'ar' ? 'طلاب تم تقييمهم' : 'Students Scored'}</span>
+              </span>
+            ) : (
+              <span className="text-[#df9b52] hover:underline flex items-center gap-1">
+                <span>{language === 'ar' ? 'إدخال درجات الأنشطة ←' : 'Enter activity scores →'}</span>
+              </span>
+            )}
+          </div>
+        </motion.div>
+
+        {/* Card 4: Academic Week & Reports */}
+        <motion.div 
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.2 }}
+          onClick={() => onNavigate('weekly_reports')}
+          className="group p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1f130c]/95 to-[#160d08]/90 border border-[#df9b52]/30 hover:border-[#df9b52] shadow-xl hover:shadow-[0_8px_30px_rgba(223,155,82,0.2)] transition-all cursor-pointer backdrop-blur-md"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] sm:text-xs font-bold text-[#c4b3a4] uppercase tracking-wider truncate">
+              {language === 'ar' ? 'التقارير الأسبوعية' : 'Performance Reports'}
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-[#df9b52]/20 border border-[#df9b52]/40 text-[#df9b52] flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
+            </div>
+          </div>
+          
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-2xl sm:text-3xl font-black text-white font-serif tracking-tight">
+              9:16
+            </span>
+            <span className="text-xs text-[#a89282] font-semibold">
+              Word / Cards
+            </span>
+          </div>
+
+          <div className="mt-2.5 text-[11px] font-bold text-[#f7cb8b] flex items-center gap-1">
+            <Award className="w-3 h-3 text-[#df9b52]" />
+            <span>{language === 'ar' ? 'بطاقات أداء وتقييم أسبوعية' : '9:16 Cards Ready to Export'}</span>
           </div>
         </motion.div>
 
       </div>
 
-
       {/* =========================================================================
-          3. QUICK ACTIONS SECTION (Gold Gradients, Modern Icons, Hover Animation)
+          3. CLEAN QUICK ACTIONS BAR
           ========================================================================= */}
       <div className="p-4 sm:p-5 rounded-2xl bg-[#19100a] border border-[#df9b52]/30 shadow-xl">
         <div className="flex items-center justify-between mb-3 px-1">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#df9b52]" />
             <h3 className="text-xs sm:text-sm font-black text-[#faedd9] uppercase tracking-wider">
-              {language === 'ar' ? 'إجراءات سريعة لإدارة الصف' : 'Executive Quick Actions'}
+              {language === 'ar' ? 'إجراءات إدارة الصف السريعة' : 'Class Five Quick Actions'}
             </h3>
           </div>
           <span className="text-[11px] text-[#a89282]">
-            Class Five (Boys) Faculty Toolkit
+            {language === 'ar' ? 'رصد فوري متصل' : 'Real-Time Recording'}
           </span>
         </div>
 
@@ -424,360 +412,158 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             id="dash-action-mark-attendance"
             type="button"
             onClick={() => onNavigate('attendance')}
-            className="group min-h-[44px] p-3 rounded-xl bg-gradient-to-r from-[#df9b52] via-[#f7cb8b] to-[#c88642] text-[#18110c] font-black text-xs transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_20px_rgba(223,155,82,0.5)] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
+            className="group min-h-[42px] p-2.5 sm:p-3 rounded-xl bg-gradient-to-r from-[#df9b52] to-[#c88642] text-[#18110c] font-black text-xs transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
           >
             <CheckCircle2 className="w-4 h-4 text-[#18110c] shrink-0" />
-            <span className="truncate">{language === 'ar' ? 'تسجيل الحضور' : 'Mark Attendance'}</span>
+            <span className="truncate">{language === 'ar' ? 'تسجيل الحضور' : 'Take Attendance'}</span>
           </button>
 
-          {/* Action 2: Log Qur'an Recitation */}
+          {/* Action 2: Daily Activities Scores */}
+          <button
+            id="dash-action-activities"
+            type="button"
+            onClick={() => onNavigate('activities')}
+            className="group min-h-[42px] p-2.5 sm:p-3 rounded-xl bg-[#26160e] hover:bg-[#382115] text-[#f7cb8b] border border-[#df9b52]/40 font-black text-xs transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
+          >
+            <Activity className="w-4 h-4 text-[#df9b52] shrink-0" />
+            <span className="truncate">{language === 'ar' ? 'سجل الأنشطة والدرجات' : 'Daily Activities'}</span>
+          </button>
+
+          {/* Action 3: Log Qur'an Recitation */}
           <button
             id="dash-action-log-quran"
             type="button"
             onClick={() => onOpenQuranLog()}
-            className="group min-h-[44px] p-3 rounded-xl bg-gradient-to-r from-[#2c1a11] to-[#3f2518] hover:from-[#df9b52] hover:via-[#f7cb8b] hover:to-[#c88642] text-[#f7cb8b] hover:text-[#18110c] border border-[#df9b52]/40 font-black text-xs transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_20px_rgba(223,155,82,0.4)] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
+            className="group min-h-[42px] p-2.5 sm:p-3 rounded-xl bg-[#26160e] hover:bg-[#382115] text-[#f7cb8b] border border-[#df9b52]/40 font-black text-xs transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
           >
-            <BookMarked className="w-4 h-4 shrink-0" />
-            <span className="truncate">{language === 'ar' ? 'تدوين التسميع' : 'Log Qur\'an'}</span>
+            <BookMarked className="w-4 h-4 text-[#df9b52] shrink-0" />
+            <span className="truncate">{language === 'ar' ? 'تدوين التسميع' : 'Record Recitation'}</span>
           </button>
 
-          {/* Action 3: Weekly Report Cards 9:16 */}
+          {/* Action 4: Weekly Reports */}
           <button
             id="dash-action-weekly-reports"
             type="button"
             onClick={() => onOpenWeeklyReport ? onOpenWeeklyReport() : onNavigate('weekly_reports')}
-            className="group min-h-[44px] p-3 rounded-xl bg-gradient-to-r from-[#2c1a11] to-[#3f2518] hover:from-[#df9b52] hover:via-[#f7cb8b] hover:to-[#c88642] text-[#f7cb8b] hover:text-[#18110c] border border-[#df9b52]/40 font-black text-xs transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_20px_rgba(223,155,82,0.4)] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
+            className="group min-h-[42px] p-2.5 sm:p-3 rounded-xl bg-[#26160e] hover:bg-[#382115] text-[#f7cb8b] border border-[#df9b52]/40 font-black text-xs transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
           >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span className="truncate">{language === 'ar' ? 'التقارير (وورد/٩:١٦)' : 'Weekly Reports'}</span>
-          </button>
-
-          {/* Action 4: Add Student */}
-          <button
-            id="dash-action-add-student"
-            type="button"
-            onClick={() => setIsAddStudentOpen(true)}
-            className="group min-h-[44px] p-3 rounded-xl bg-gradient-to-r from-[#2c1a11] to-[#3f2518] hover:from-[#df9b52] hover:via-[#f7cb8b] hover:to-[#c88642] text-[#f7cb8b] hover:text-[#18110c] border border-[#df9b52]/40 font-black text-xs transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_20px_rgba(223,155,82,0.4)] active:scale-95 flex items-center gap-2 justify-center cursor-pointer shadow-md"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span className="truncate">{language === 'ar' ? 'إضافة طالب' : 'Add Student'}</span>
+            <FileText className="w-4 h-4 text-[#df9b52] shrink-0" />
+            <span className="truncate">{language === 'ar' ? 'تقارير الأداء' : 'Weekly Reports'}</span>
           </button>
 
         </div>
       </div>
 
-
       {/* =========================================================================
-          4. MAIN ANALYTICS SECTION (Memorization Progress Panel)
+          4. COMPACT & PRECISE CLASS FIVE ROSTER (20 STUDENTS QUICK VIEW)
           ========================================================================= */}
-      <div className="w-full">
+      <div className="p-5 sm:p-6 rounded-2xl bg-[#19100a] border border-[#df9b52]/30 shadow-xl space-y-4">
         
-        {/* Memorization Progress Panel (Circular Chart & Juz Bars) */}
-        <div className="p-6 rounded-2xl bg-[#19100a] border border-[#df9b52]/30 shadow-2xl space-y-6 flex flex-col justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#352014] pb-3">
           <div>
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-[#352014] pb-4">
-              <div>
-                <h3 className="text-base font-black text-[#faedd9] font-serif flex items-center gap-2">
-                  <BookOpen className="w-5 h-5 text-[#df9b52]" />
-                  <span>{language === 'ar' ? 'لوحة تقدم الحفظ والتلاوة' : 'Memorization Progress Panel'}</span>
-                </h3>
-                <p className="text-xs text-[#a89282] mt-0.5">
-                  {language === 'ar' ? 'معدلات الإتقان التراكمية لمستويات الأجزاء القرآنية' : 'Class-wide mastery and milestone completion across Quran Juz'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('quran')}
-                className="text-xs font-bold text-[#df9b52] hover:text-[#f7cb8b] flex items-center gap-1 cursor-pointer"
-              >
-                <span>{language === 'ar' ? 'سجل الحفظ' : 'View Ledger'}</span>
-                <ChevronRight className={`w-4 h-4 ${isRTL ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
-
-            {/* Circular Progress & Key Metric */}
-            <div className="mt-6 flex flex-col sm:flex-row items-center gap-6 p-4 rounded-xl bg-[#23150d] border border-[#3b2518]">
-              
-              {/* Circular Chart SVG with Gold Gradient Stroke */}
-              <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
-                <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 120 120">
-                  <defs>
-                    <linearGradient id="goldCircleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#df9b52" />
-                      <stop offset="50%" stopColor="#f7cb8b" />
-                      <stop offset="100%" stopColor="#c88642" />
-                    </linearGradient>
-                    <filter id="goldCircleGlow" x="-20%" y="-20%" width="140%" height="140%">
-                      <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#df9b52" floodOpacity="0.5" />
-                    </filter>
-                  </defs>
-                  {/* Background Track */}
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="48"
-                    stroke="#382317"
-                    strokeWidth="10"
-                    fill="transparent"
-                  />
-                  {/* Animated Gold Value Stroke (84%) */}
-                  <motion.circle
-                    cx="60"
-                    cy="60"
-                    r="48"
-                    stroke="url(#goldCircleGrad)"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    fill="transparent"
-                    filter="url(#goldCircleGlow)"
-                    strokeDasharray={2 * Math.PI * 48}
-                    initial={{ strokeDashoffset: 2 * Math.PI * 48 }}
-                    animate={{ strokeDashoffset: (2 * Math.PI * 48) * (1 - 0.84) }}
-                    transition={{ duration: 1.5, ease: "easeOut" }}
-                  />
-                </svg>
-                {/* Center Content */}
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-2xl font-black text-white font-serif tracking-tight">
-                    84%
-                  </span>
-                  <span className="text-[10px] font-bold text-[#df9b52] uppercase tracking-wider">
-                    Overall
-                  </span>
-                </div>
-              </div>
-
-              {/* Explanatory stats */}
-              <div className="flex-1 space-y-2 text-center sm:text-left rtl:sm:text-right">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#df9b52]/20 text-[#f7cb8b] text-xs font-bold border border-[#df9b52]/30">
-                  <Sparkles className="w-3 h-3 text-[#df9b52]" />
-                  <span>High Institutional Standard</span>
-                </div>
-                <h4 className="text-sm font-bold text-[#faedd9]">
-                  {language === 'ar' ? 'مستوى الحفظ والإتقان العام' : 'Overall Memorization Quotient'}
-                </h4>
-                <p className="text-xs text-[#a89282] leading-relaxed">
-                  {language === 'ar' 
-                    ? 'أتم ٢١ طالباً من أصل ٢٥ مراجعة الأجزاء المقررة بتقديرات ممتازة في أحكام التجويد ومخارج الحروف.'
-                    : '21 of 25 students are exceeding term benchmark targets with verified Tajweed fluency.'}
-                </p>
-              </div>
-
-            </div>
-
-            {/* Juz Progress Bars */}
-            <div className="mt-6 space-y-3.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#f7cb8b]">
-                <span>Juz Milestone Progress</span>
-                <span>Mastery %</span>
-              </div>
-              {juzProgress.map((juz, idx) => (
-                <div key={juz.range} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#faedd9]">{juz.label}</span>
-                    <span className="font-mono font-bold text-[#df9b52]">{juz.pct}%</span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-[#2a170e] border border-[#3b2518] overflow-hidden">
-                    <motion.div 
-                      initial={{ width: 0 }}
-                      animate={{ width: `${juz.pct}%` }}
-                      transition={{ duration: 1.2, delay: idx * 0.15, ease: "easeOut" }}
-                      className="h-full rounded-full bg-gradient-to-r from-[#df9b52] via-[#f7cb8b] to-[#c88642] shadow-[0_0_10px_#df9b52]"
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
+            <h3 className="text-sm sm:text-base font-black text-[#faedd9] font-serif flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#df9b52]" />
+              <span>{language === 'ar' ? 'قائمة طلاب الصف الخامس (٢٠ طالباً)' : 'Class Five Students Directory (20 Students)'}</span>
+            </h3>
+            <p className="text-xs text-[#a89282] mt-0.5">
+              {language === 'ar' ? 'الحلقات: خليل الحصري، صديق المنشاوي، عبد الباسط عبد الصمد' : 'Halaqahs: Al-Hussary, Al-Minshawy, Abdul-Basit'}
+            </p>
           </div>
 
-          <div className="pt-4 border-t border-[#352014] flex items-center justify-between text-xs text-[#a89282]">
-            <span>Active Term: Academic Semester 1</span>
-            <span className="text-[#df9b52] font-semibold">Updated 10m ago</span>
-          </div>
-        </div>
-      </div>
-
-
-      {/* =========================================================================
-          5. STUDENT PERFORMANCE & ACTIVITY TIMELINE (Top Students & Timeline)
-          ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Left 2 Columns: "Top Students This Week" Card */}
-        <div className="lg:col-span-2 p-6 rounded-2xl bg-[#19100a] border border-[#df9b52]/30 shadow-2xl space-y-5">
-          <div className="flex items-center justify-between border-b border-[#352014] pb-4">
-            <div>
-              <h3 className="text-base font-black text-[#faedd9] font-serif flex items-center gap-2">
-                <Crown className="w-5 h-5 text-amber-400 fill-amber-400" />
-                <span>{language === 'ar' ? 'الطلاب الأوائل والمتميزون هذا الأسبوع' : 'Top Students This Week'}</span>
-              </h3>
-              <p className="text-xs text-[#a89282] mt-0.5">
-                {language === 'ar' ? 'تصنيف الطلاب استناداً إلى الحفظ، التجويد، الحضور، والأدب الرفيع' : 'Honor roll standings based on memorization milestones, Tajweed, and Adab'}
-              </p>
-            </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsAwardModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#df9b52] to-[#c88642] text-[#18110c] text-xs font-black hover:brightness-110 active:scale-95 transition cursor-pointer shadow-md"
+              onClick={() => onNavigate('students')}
+              className="text-xs font-bold text-[#df9b52] hover:text-[#f7cb8b] flex items-center gap-1 cursor-pointer"
             >
-              <Award className="w-3.5 h-3.5" />
-              <span>{language === 'ar' ? 'شهادة التميز' : 'Best Student Certificate'}</span>
+              <span>{language === 'ar' ? 'عرض السجل الكامل' : 'Open Full Records'}</span>
+              <ChevronRight className={`w-3.5 h-3.5 ${isRTL ? 'rotate-180' : ''}`} />
             </button>
           </div>
+        </div>
 
-          {/* Student Roster Ranked List */}
-          <div className="space-y-3">
-            {topStudents.map((st) => {
-              const IconComp = st.Icon;
-              return (
-                <div
-                  key={st.id}
-                  className="p-3.5 rounded-xl bg-[#23150d] border border-[#3b2518] hover:border-[#df9b52]/50 transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    {/* Rank Badge */}
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 shadow-md ${st.badgeColor}`}>
-                      {st.rank === 1 ? <Crown className="w-4 h-4 fill-current" /> : `#${st.rank}`}
-                    </div>
-
-                    {/* Student Avatar */}
-                    <div className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-[#df9b52]/50 bg-[#18110c] shrink-0">
-                      <img 
-                        src={st.avatarUrl} 
-                        alt={st.fullName} 
-                        className="w-full h-full object-cover" 
-                      />
-                    </div>
-
-                    {/* Student Info */}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-xs sm:text-sm font-bold text-[#faedd9] truncate group-hover:text-[#f7cb8b] transition-colors">
-                          {st.fullName}
-                        </h4>
-                        <span className="text-[11px] text-[#df9b52] font-arabic font-bold truncate">
-                          {st.arabicName}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#a89282] truncate">
-                        {getStudentGroupName(st.group, language)} • Juz {st.currentJuz || 1} • {st.totalMemorizedJuz} Mastered
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Progress percentage bar & Score */}
-                  <div className="flex items-center gap-4 sm:w-56 shrink-0">
-                    <div className="flex-1 space-y-1">
-                      <div className="flex justify-between text-[11px]">
-                        <span className="text-[#a89282] font-semibold">Weekly Score</span>
-                        <span className="font-mono font-bold text-[#f7cb8b]">{st.pct}%</span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-[#18110c] overflow-hidden border border-[#382317]">
-                        <div 
-                          className="h-full rounded-full bg-gradient-to-r from-[#df9b52] to-[#f7cb8b]" 
-                          style={{ width: `${st.pct}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
+        {/* Compact Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left rtl:text-right text-xs">
+            <thead>
+              <tr className="border-b border-[#352014] text-[#a89282] text-[11px] uppercase tracking-wider font-bold">
+                <th className="py-2.5 px-3 w-12 text-center">#</th>
+                <th className="py-2.5 px-3">{language === 'ar' ? 'اسم الطالب' : 'Student Name'}</th>
+                <th className="py-2.5 px-3">{language === 'ar' ? 'الحلقة' : 'Halaqah Group'}</th>
+                <th className="py-2.5 px-3 text-center">{language === 'ar' ? 'الجزء الحالي' : 'Current Juz'}</th>
+                <th className="py-2.5 px-3 text-right rtl:text-left">{language === 'ar' ? 'إجراء سريع' : 'Quick Actions'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#2a170d]">
+              {students.slice(0, 10).map((st) => (
+                <tr key={st.id} className="hover:bg-[#23150d]/80 transition">
+                  <td className="py-2.5 px-3 font-mono font-bold text-[#a89282] text-center">
+                    {st.rollNumber}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-bold text-[#faedd9]">{st.fullName}</div>
+                    <div className="text-[11px] text-[#df9b52] font-arabic">{st.arabicName}</div>
+                  </td>
+                  <td className="py-2.5 px-3 text-[#c4b3a4]">
+                    <span className="px-2 py-0.5 rounded-full bg-[#2a170d] border border-[#3b2518] text-[11px] font-medium">
+                      {getStudentGroupName(st.group, language)}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-bold text-[#faedd9]">
+                    Juz {st.currentJuz || 1}
+                  </td>
+                  <td className="py-2.5 px-3 text-right rtl:text-left">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenQuranLog(st.id)}
+                        className="px-2 py-1 rounded-lg bg-[#2e1c12] hover:bg-[#df9b52] text-[#f7cb8b] hover:text-[#18110c] text-[11px] font-bold transition cursor-pointer"
+                        title={language === 'ar' ? 'تدوين تسميع' : 'Log Recitation'}
+                      >
+                        {language === 'ar' ? 'تسميع' : 'Recite'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => onOpenWeeklyReport ? onOpenWeeklyReport(st.id) : onNavigate('weekly_reports')}
-                        className="p-2 rounded-lg bg-[#2e1c12] hover:bg-[#df9b52] text-[#f7cb8b] hover:text-[#18110c] transition cursor-pointer"
-                        title={language === 'ar' ? 'عرض بطاقة التقرير ٩:١٦' : 'View 9:16 Weekly Report'}
+                        className="p-1.5 rounded-lg bg-[#2e1c12] hover:bg-[#df9b52] text-[#f7cb8b] hover:text-[#18110c] text-[11px] transition cursor-pointer"
+                        title={language === 'ar' ? 'بطاقة التقرير' : 'Report Card'}
                       >
-                        <FileText className="w-4 h-4" />
+                        <FileText className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('students')}
-                        className="p-2 rounded-lg bg-[#2e1c12] hover:bg-[#df9b52] text-[#f7cb8b] hover:text-[#18110c] transition cursor-pointer"
-                        title={language === 'ar' ? 'عرض ملف الطالب' : 'View Student Profile'}
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </button>
+                      {onOpenStudentPortal && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStudentPortal(st.id)}
+                          className="p-1.5 rounded-lg bg-[#2e1c12] hover:bg-[#df9b52] text-[#f7cb8b] hover:text-[#18110c] text-[11px] transition cursor-pointer"
+                          title={language === 'ar' ? 'عرض بوابة الطالب' : 'View Student Portal'}
+                        >
+                          <User className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="pt-2 flex items-center justify-between text-xs text-[#a89282]">
-            <span>
-              {language === 'ar' ? `عرض أفضل ٥ طلاب للأسبوع ${currentAcademicWeek.weekNumber}` : `Showing top 5 performers for Week ${currentAcademicWeek.weekNumber}`}
-            </span>
-            <button 
-              type="button"
-              onClick={() => onNavigate('students')}
-              className="font-bold text-[#df9b52] hover:text-[#f7cb8b] hover:underline cursor-pointer"
-            >
-              {language === 'ar' ? 'عرض سجل جميع الطلاب (٢٥ طالباً)' : 'View Complete Class Roster (25 Students)'}
-            </button>
-          </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
 
-        {/* Right 1 Column: Professional Weekly Activity Timeline */}
-        <div className="p-6 rounded-2xl bg-[#19100a] border border-[#df9b52]/30 shadow-2xl space-y-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between border-b border-[#352014] pb-4">
-              <h3 className="text-base font-black text-[#faedd9] font-serif flex items-center gap-2">
-                <Clock className="w-5 h-5 text-[#df9b52]" />
-                <span>{language === 'ar' ? 'سجل الأنشطة الأسبوعي' : 'Activity Timeline'}</span>
-              </h3>
-              <span className="text-[10px] bg-[#df9b52]/20 text-[#f7cb8b] font-bold px-2 py-0.5 rounded-full">
-                Week {currentAcademicWeek.weekNumber}
-              </span>
-            </div>
-
-            {/* Timeline Items */}
-            <div className="mt-4 space-y-4 relative before:absolute before:inset-0 before:left-3.5 rtl:before:left-auto rtl:before:right-3.5 before:w-0.5 before:bg-[#382317] before:z-0">
-              {timelineEvents.map((evt) => {
-                const Icon = evt.icon;
-                return (
-                  <div key={evt.id} className="relative z-10 flex items-start gap-3 pl-1 rtl:pl-0 rtl:pr-1">
-                    <div className="w-7 h-7 rounded-full bg-[#23150d] border border-[#df9b52]/50 flex items-center justify-center shrink-0 shadow-md">
-                      <Icon className={`w-3.5 h-3.5 ${evt.iconColor}`} />
-                    </div>
-                    <div className="flex-1 min-w-0 p-3 rounded-xl bg-[#23150d] border border-[#3b2518]">
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="text-[10px] font-bold text-[#df9b52] uppercase">
-                          {language === 'ar' ? evt.categoryAr : evt.category}
-                        </span>
-                        <span className="text-[10px] text-[#a89282]">{evt.time}</span>
-                      </div>
-                      <h4 className="text-xs font-bold text-[#faedd9] leading-tight">
-                        {language === 'ar' ? evt.titleAr : evt.title}
-                      </h4>
-                      <p className="text-[11px] text-[#a89282] mt-1 leading-snug">
-                        {evt.description}
-                      </p>
-                      <div className="mt-2 flex items-center justify-between">
-                        <span className={`text-[9.5px] font-black uppercase px-2 py-0.5 rounded-full border ${evt.statusColor}`}>
-                          {evt.status}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-[#352014]">
+        {students.length > 10 && (
+          <div className="pt-2 flex items-center justify-between text-xs text-[#a89282] border-t border-[#352014]">
+            <span>
+              {language === 'ar' 
+                ? `عرض أول ١٠ طلاب من أصل ${students.length}` 
+                : `Showing first 10 of ${students.length} students`}
+            </span>
             <button
               type="button"
-              onClick={() => onNavigate('announcements')}
-              className="w-full py-2.5 rounded-xl bg-[#2a170d] hover:bg-[#3b2214] text-[#faedd9] text-xs font-bold border border-[#df9b52]/40 transition flex items-center justify-center gap-2 cursor-pointer"
+              onClick={() => onNavigate('students')}
+              className="font-bold text-[#df9b52] hover:underline cursor-pointer"
             >
-              <span>{language === 'ar' ? 'نشر إشعار أو تعميم جديد' : 'Broadcast Parent Notice'}</span>
-              <ArrowRight className={`w-3.5 h-3.5 text-[#df9b52] ${isRTL ? 'rotate-180' : ''}`} />
+              {language === 'ar' ? 'عرض السجل كاملاً ←' : 'View full roster (20 students) →'}
             </button>
           </div>
-        </div>
+        )}
 
       </div>
 
@@ -796,3 +582,5 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     </div>
   );
 };
+
+export default DashboardOverview;

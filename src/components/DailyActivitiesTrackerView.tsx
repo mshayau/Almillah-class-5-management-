@@ -145,10 +145,14 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
     activities, 
     selectedDate, 
     setSelectedDate, 
+    activeInstructionalWeeks,
+    calendarSelection,
+    activeTerm,
     addActivity, 
     batchAddActivities, 
     updateActivity, 
-    deleteActivity 
+    deleteActivity,
+    clearAllActivities 
   } = useClass();
   const { language } = useLanguage();
 
@@ -156,7 +160,7 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStudentFilter, setSelectedStudentFilter] = useState<string>(initialStudentFilter || 'all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [selectedWeekFilter, setSelectedWeekFilter] = useState<number | 'all'>('all');
   const [viewLayout, setViewLayout] = useState<'timeline' | 'matrix'>('timeline');
 
   // Sync initialStudentFilter if changed
@@ -185,6 +189,14 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
     localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(activityTemplates));
   }, [activityTemplates]);
 
+  // Current academic week calculation
+  const currentAcademicWeekNum = useMemo(() => {
+    if (calendarSelection?.weekNumber) return calendarSelection.weekNumber;
+    const curr = activeInstructionalWeeks?.find(w => w.status === 'current');
+    if (curr) return curr.weekNumber;
+    return 1;
+  }, [calendarSelection, activeInstructionalWeeks]);
+
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
@@ -193,6 +205,7 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
 
   // Single Add Form state
   const [formStudentId, setFormStudentId] = useState<string>(students[0]?.id || '');
+  const [formWeekNumber, setFormWeekNumber] = useState<number>(1);
   const [formCategory, setFormCategory] = useState<ActivityCategory>('adab');
   const [formTitle, setFormTitle] = useState('Adab (Respect & Halaqah Etiquette)');
   const [formTitleAr, setFormTitleAr] = useState('الأدب (توقير مجلس القرآن وإجلال المعلم والزملاء)');
@@ -200,19 +213,14 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
   const [formMarks, setFormMarks] = useState<number>(10);
   const [formMaxMarks, setFormMaxMarks] = useState<number>(10);
   const [formPercentage, setFormPercentage] = useState<number>(100);
-  const [formStatus, setFormStatus] = useState<ActivityStatus>('completed');
-  const [formDuration, setFormDuration] = useState<number>(30);
-  const [formNotes, setFormNotes] = useState('');
 
   // Batch Form state
+  const [batchWeekNumber, setBatchWeekNumber] = useState<number>(1);
   const [batchSelectedStudentIds, setBatchSelectedStudentIds] = useState<string[]>(students.map(s => s.id));
   const [batchTemplateIndex, setBatchTemplateIndex] = useState<number>(0);
   const [batchMarks, setBatchMarks] = useState<number>(10);
   const [batchMaxMarks, setBatchMaxMarks] = useState<number>(10);
   const [batchPercentage, setBatchPercentage] = useState<number>(100);
-  const [batchStatus, setBatchStatus] = useState<ActivityStatus>('completed');
-  const [batchDuration, setBatchDuration] = useState<number>(30);
-  const [batchNotes, setBatchNotes] = useState('');
 
   // Manage Criteria Form State
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
@@ -353,8 +361,8 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
       if (selectedCategoryFilter !== 'all' && a.activityType !== selectedCategoryFilter) {
         return false;
       }
-      // Status filter
-      if (selectedStatusFilter !== 'all' && a.status !== selectedStatusFilter) {
+      // Week filter
+      if (selectedWeekFilter !== 'all' && a.weekNumber !== selectedWeekFilter) {
         return false;
       }
       // Search query
@@ -363,16 +371,15 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
         const student = students.find(s => s.id === a.studentId);
         const matchTitle = a.title.toLowerCase().includes(query) || (a.titleAr && a.titleAr.includes(query));
         const matchStudent = student && (student.fullName.toLowerCase().includes(query) || student.arabicName.includes(query));
-        const matchNotes = a.notes && a.notes.toLowerCase().includes(query);
-        if (!matchTitle && !matchStudent && !matchNotes) return false;
+        if (!matchTitle && !matchStudent) return false;
       }
       return true;
     });
-  }, [dayActivities, selectedStudentFilter, selectedCategoryFilter, selectedStatusFilter, searchQuery, students]);
+  }, [dayActivities, selectedStudentFilter, selectedCategoryFilter, selectedWeekFilter, searchQuery, students]);
 
   // KPIs
   const totalRecordedToday = dayActivities.length;
-  const completedToday = dayActivities.filter(a => a.status === 'completed').length;
+  const completedToday = dayActivities.filter(a => (a.status || 'completed') === 'completed').length;
   const totalMarksSum = dayActivities.reduce((acc, curr) => acc + curr.marks, 0);
   const avgMarksToday = totalRecordedToday > 0 ? (totalMarksSum / totalRecordedToday).toFixed(1) : '0.0';
   const uniqueStudentsCovered = new Set(dayActivities.map(a => a.studentId)).size;
@@ -388,8 +395,6 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
     const max = template.maxMarks || 10;
     setFormMaxMarks(max);
     setFormPercentage(max > 0 ? Math.round((template.defaultMarks / max) * 100) : 100);
-    setFormDuration(template.durationMinutes);
-    setFormNotes(language === 'ar' ? template.descriptionAr : template.descriptionEn);
   };
 
   // Open single add modal
@@ -399,6 +404,7 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
     } else if (!formStudentId && students.length > 0) {
       setFormStudentId(students[0].id);
     }
+    setFormWeekNumber(currentAcademicWeekNum);
     const defaultTemplate = activityTemplates[0] || DEFAULT_ACTIVITY_TEMPLATES[0];
     applyPresetToForm(defaultTemplate);
     setEditingActivity(null);
@@ -409,6 +415,7 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
   const handleOpenEditModal = (activity: StudentActivity) => {
     setEditingActivity(activity);
     setFormStudentId(activity.studentId);
+    setFormWeekNumber(activity.weekNumber || currentAcademicWeekNum);
     setFormCategory(activity.activityType);
     setFormTitle(activity.title);
     setFormTitleAr(activity.titleAr || '');
@@ -417,10 +424,13 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
     const max = activity.maxMarks || 10;
     setFormMaxMarks(max);
     setFormPercentage(max > 0 ? Math.round((activity.marks / max) * 100) : 100);
-    setFormStatus(activity.status);
-    setFormDuration(activity.durationMinutes);
-    setFormNotes(activity.notes || '');
     setIsAddModalOpen(true);
+  };
+
+  // Open batch modal
+  const handleOpenBatchModal = () => {
+    setBatchWeekNumber(currentAcademicWeekNum);
+    setIsBatchModalOpen(true);
   };
 
   // Submit Single Form
@@ -435,29 +445,31 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
       updateActivity({
         ...editingActivity,
         studentId: formStudentId,
+        weekNumber: formWeekNumber,
         activityType: formCategory,
         title: formTitle || defaultTitleEn,
         titleAr: formTitleAr || defaultTitleAr,
         description: formDescription,
         marks: Number(formMarks),
         maxMarks: Number(formMaxMarks) || 10,
-        status: formStatus,
-        durationMinutes: Number(formDuration),
-        notes: formNotes,
+        status: editingActivity.status || 'completed',
+        durationMinutes: editingActivity.durationMinutes || 0,
+        notes: '',
       });
     } else {
       addActivity({
         studentId: formStudentId,
         date: selectedDate,
+        weekNumber: formWeekNumber,
         activityType: formCategory,
         title: formTitle || defaultTitleEn,
         titleAr: formTitleAr || defaultTitleAr,
         description: formDescription,
         marks: Number(formMarks),
         maxMarks: Number(formMaxMarks) || 10,
-        status: formStatus,
-        durationMinutes: Number(formDuration),
-        notes: formNotes,
+        status: 'completed',
+        durationMinutes: 0,
+        notes: '',
         recordedBy: "Ustadh Muhammad Shaya'u"
       });
     }
@@ -476,21 +488,21 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
     const itemsToAdd = batchSelectedStudentIds.map(stId => ({
       studentId: stId,
       date: selectedDate,
+      weekNumber: batchWeekNumber,
       activityType: template.category,
       title: template.titleEn,
       titleAr: template.titleAr,
       description: template.descriptionEn,
       marks: Number(batchMarks),
       maxMarks: maxM,
-      status: batchStatus,
-      durationMinutes: Number(batchDuration),
-      notes: batchNotes || template.descriptionEn,
+      status: 'completed' as ActivityStatus,
+      durationMinutes: 0,
+      notes: '',
       recordedBy: "Ustadh Muhammad Shaya'u"
     }));
 
     batchAddActivities(itemsToAdd);
     setIsBatchModalOpen(false);
-    setBatchNotes('');
   };
 
   // Template Management Functions
@@ -729,7 +741,7 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
             <button
               type="button"
               id="activities-batch-log-btn"
-              onClick={() => setIsBatchModalOpen(true)}
+              onClick={handleOpenBatchModal}
               className="flex items-center gap-2 bg-[#2d6639] hover:bg-[#397d47] text-white px-3.5 py-2 text-xs font-bold rounded-none transition-all shadow-xs cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#86efac]" />
@@ -761,6 +773,29 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
               <Plus className="w-4 h-4 text-[#1b110b]" />
               <span>{language === 'ar' ? '+ تسجيل نشاط جديد' : '+ Add Daily Activity'}</span>
             </button>
+
+            {/* Clear All Activities (Available when activities exist) */}
+            {activities.length > 0 && (
+              <button
+                type="button"
+                id="activities-clear-all-btn"
+                onClick={() => {
+                  const confirmClear = window.confirm(
+                    language === 'ar'
+                      ? 'هل أنت متأكد من مسح وحذف كافة الأنشطة المسجلة والبدء بسجل فارغ؟'
+                      : 'Are you sure you want to clear and delete all recorded activities to start fresh?'
+                  );
+                  if (confirmClear) {
+                    clearAllActivities();
+                  }
+                }}
+                className="flex items-center gap-1.5 bg-white hover:bg-[#fef2f2] text-[#b91c1c] border border-[#fecdd3] px-3 py-2 text-xs font-bold rounded-none transition-all shadow-xs cursor-pointer"
+                title={language === 'ar' ? 'مسح كافة الأنشطة المسجلة والبدء بسجل فارغ' : 'Clear all recorded activities'}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{language === 'ar' ? 'مسح الأنشطة' : 'Clear All'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -910,18 +945,28 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
             ))}
           </select>
 
-          {/* Status Filter */}
+          {/* Academic Week Filter */}
           <select
-            id="activities-status-filter"
-            value={selectedStatusFilter}
-            onChange={(e) => setSelectedStatusFilter(e.target.value)}
-            className="bg-[#fbf9f6] border border-[#d8c8ba] text-xs font-medium text-[#1b110b] px-3 py-2 rounded-none focus:outline-hidden focus:border-[#854d2b]"
+            id="activities-week-filter"
+            value={selectedWeekFilter}
+            onChange={(e) => setSelectedWeekFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+            className="bg-[#fbf9f6] border border-[#d8c8ba] text-xs font-bold text-[#854d2b] px-3 py-2 rounded-none focus:outline-hidden focus:border-[#854d2b]"
           >
-            <option value="all">{language === 'ar' ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="completed">{language === 'ar' ? 'مكتمل' : 'Completed'}</option>
-            <option value="in_progress">{language === 'ar' ? 'قيد الإنجاز' : 'In Progress'}</option>
-            <option value="needs_practice">{language === 'ar' ? 'يحتاج تدريب' : 'Needs Practice'}</option>
-            <option value="excused">{language === 'ar' ? 'معذور' : 'Excused'}</option>
+            <option value="all">{language === 'ar' ? 'جميع الأسابيع الدراسية' : 'All Academic Weeks'}</option>
+            {activeInstructionalWeeks && activeInstructionalWeeks.length > 0 ? (
+              activeInstructionalWeeks.map(wk => (
+                <option key={wk.id || wk.weekNumber} value={wk.weekNumber}>
+                  {language === 'ar' ? wk.labelAr : wk.labelEn}
+                  {wk.status === 'current' ? (language === 'ar' ? ' (الأسبوع الحالي)' : ' (Current Week)') : ''}
+                </option>
+              ))
+            ) : (
+              Array.from({ length: 12 }, (_, i) => i + 1).map(wkNum => (
+                <option key={wkNum} value={wkNum}>
+                  {language === 'ar' ? `الأسبوع ${wkNum}` : `Week ${wkNum}`}
+                </option>
+              ))
+            )}
           </select>
 
           {/* Layout Toggle */}
@@ -1032,34 +1077,50 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
         /* TIMELINE / CARD LIST VIEW */
         <div className="space-y-3">
           {filteredActivities.length === 0 ? (
-            <div className="bg-white border border-[#e5dad0] p-12 text-center rounded-none shadow-2xs">
-              <Activity className="w-12 h-12 text-[#cbb8a7] mx-auto mb-3" />
-              <h3 className="text-base font-bold text-[#1b110b]">
-                {language === 'ar' ? 'لا توجد أنشطة مسجلة لهذا التاريخ' : 'No Activities Recorded for this Day'}
-              </h3>
-              <p className="text-xs text-[#7c695d] mt-1 max-w-md mx-auto">
-                {language === 'ar' 
-                  ? 'اضغط على زر "تسجيل نشاط جديد" أو "تسجيل نشاط جماعي" لإضافة أذكار أو صلوات أو واجبات اليوم للطلاب.' 
-                  : 'Click "+ Add Daily Activity" or "⚡ Batch Log for Class" to record today’s spiritual and academic activities.'}
-              </p>
-              <div className="mt-4 flex items-center justify-center gap-3">
+            <div className="bg-white border border-[#e5dad0] p-12 text-center rounded-none shadow-2xs space-y-4 max-w-2xl mx-auto my-4">
+              <div className="w-14 h-14 bg-[#faedd9] text-[#854d2b] flex items-center justify-center mx-auto border border-[#df9b52]/40">
+                <Activity className="w-7 h-7" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-[#1b110b]">
+                  {language === 'ar' ? 'سجل الأنشطة اليومية فارغ وجاهز للتدوين' : 'Daily Activities Log is Clean & Ready'}
+                </h3>
+                <p className="text-xs text-[#7c695d] mt-1.5 leading-relaxed max-w-lg mx-auto">
+                  {language === 'ar' 
+                    ? 'تم مسح كافة البيانات التجريبية. يمكنك الآن تسجيل أنشطة الطلاب اليومية، درجاتهم، ونسبهم المئوية بشكل فردي أو جماعي.' 
+                    : 'All demo details have been cleared. You can now input and record real student activities, marks, and percentage scores individually or for the entire halaqah.'}
+                </p>
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   id="activities-empty-add-btn"
                   onClick={() => handleOpenAddModal()}
-                  className="inline-flex items-center gap-2 bg-[#854d2b] hover:bg-[#a15f36] text-white px-4 py-2 text-xs font-bold rounded-none shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-2 bg-[#df9b52] hover:bg-[#e8aa66] text-[#1b110b] px-4 py-2 text-xs font-black rounded-none shadow-xs cursor-pointer transition-colors"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>{language === 'ar' ? 'تسجيل نشاط لطالب' : 'Add Student Activity'}</span>
+                  <Plus className="w-4 h-4 text-[#1b110b]" />
+                  <span>{language === 'ar' ? '+ تسجيل نشاط لطالب' : '+ Add Student Activity'}</span>
                 </button>
+
                 <button
                   type="button"
                   id="activities-empty-batch-btn"
-                  onClick={() => setIsBatchModalOpen(true)}
-                  className="inline-flex items-center gap-2 bg-[#2d6639] hover:bg-[#397d47] text-white px-4 py-2 text-xs font-bold rounded-none shadow-xs cursor-pointer"
+                  onClick={handleOpenBatchModal}
+                  className="inline-flex items-center gap-2 bg-[#2d6639] hover:bg-[#397d47] text-white px-4 py-2 text-xs font-bold rounded-none shadow-xs cursor-pointer transition-colors"
                 >
                   <Sparkles className="w-4 h-4 text-[#86efac]" />
-                  <span>{language === 'ar' ? 'تسجيل نشاط جماعي للحلقة' : 'Batch Log for Class'}</span>
+                  <span>{language === 'ar' ? '⚡ تسجيل نشاط جماعي للحلقة' : '⚡ Batch Log for Class'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="activities-empty-manage-btn"
+                  onClick={() => setIsManageModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 bg-white hover:bg-[#faedd9]/50 text-[#854d2b] border border-[#d8c8ba] px-3.5 py-2 text-xs font-bold rounded-none transition-colors cursor-pointer"
+                >
+                  <Settings2 className="w-3.5 h-3.5 text-[#df9b52]" />
+                  <span>{language === 'ar' ? '⚙️ تخصيص الأنشطة والنسب' : '⚙️ Manage Activities & %'}</span>
                 </button>
               </div>
             </div>
@@ -1097,10 +1158,11 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                       </div>
 
                       <div className="text-right rtl:text-left flex flex-col items-end rtl:items-start">
-                        {getStatusBadge(act.status)}
-                        <span className="text-[10px] text-[#8c7464] mt-1 flex items-center gap-1">
-                          <Clock className="w-2.5 h-2.5" />
-                          {act.durationMinutes} {language === 'ar' ? 'دقيقة' : 'min'}
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#854d2b] bg-[#faedd9] border border-[#df9b52]/50 px-2.5 py-1 rounded-none shadow-2xs">
+                          <Calendar className="w-3.5 h-3.5 text-[#854d2b]" />
+                          {language === 'ar' 
+                            ? `الأسبوع ${act.weekNumber || currentAcademicWeekNum}` 
+                            : `Week ${act.weekNumber || currentAcademicWeekNum}`}
                         </span>
                       </div>
                     </div>
@@ -1122,7 +1184,7 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                       )}
                     </div>
 
-                    {/* Score Bar & Notes */}
+                    {/* Score Bar */}
                     <div className="bg-[#fbf9f6] border border-[#ede3da] p-2.5 rounded-none space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-semibold text-[#635043]">
@@ -1147,12 +1209,6 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                           style={{ width: `${Math.min(100, (act.marks / (act.maxMarks || 10)) * 100)}%` }}
                         />
                       </div>
-
-                      {act.notes && (
-                        <p className="text-[11px] text-[#544135] italic border-t border-[#ede3da] pt-1.5">
-                          "{act.notes}"
-                        </p>
-                      )}
                     </div>
 
                     {/* Footer Actions */}
@@ -1430,7 +1486,6 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                         setFormTitle(matching.titleEn);
                         setFormTitleAr(matching.titleAr);
                         setFormDescription(language === 'ar' ? matching.descriptionAr : matching.descriptionEn);
-                        setFormDuration(matching.durationMinutes);
                         setFormMarks(matching.defaultMarks);
                         setFormMaxMarks(matching.maxMarks || 10);
                         const pct = matching.percentageMark || (matching.maxMarks > 0 ? Math.round((matching.defaultMarks / matching.maxMarks) * 100) : 100);
@@ -1445,6 +1500,66 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* CURRENT ACADEMIC WEEK SELECTION (Before entering scores) */}
+              <div className="bg-[#faedd9]/50 border-2 border-[#df9b52]/60 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-black text-[#854d2b] flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-[#854d2b]" />
+                    <span>{language === 'ar' ? 'اختر الأسبوع الدراسي الحالي (قبل إدخال الدرجات):' : 'Select Current Academic Week (Before Entering Scores):'}</span>
+                  </label>
+                  <span className="text-[11px] font-black text-[#2d6639] bg-[#f0f9f1] px-2 py-0.5 border border-[#c4e6c9]">
+                    {language === 'ar' ? `الأسبوع المعتمد: ${formWeekNumber}` : `Active Week: ${formWeekNumber}`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    id="form-current-week-select"
+                    value={formWeekNumber}
+                    onChange={(e) => setFormWeekNumber(Number(e.target.value))}
+                    className="w-full bg-white border border-[#caa688] text-xs font-black text-[#854d2b] p-2 rounded-none focus:outline-hidden focus:ring-1 focus:ring-[#854d2b]"
+                  >
+                    {activeInstructionalWeeks && activeInstructionalWeeks.length > 0 ? (
+                      activeInstructionalWeeks.map(wk => (
+                        <option key={wk.id || wk.weekNumber} value={wk.weekNumber}>
+                          {language === 'ar' 
+                            ? `${wk.labelAr} (${wk.datesFormattedAr})` 
+                            : `${wk.labelEn} (${wk.datesFormattedEn})`}
+                          {wk.status === 'current' ? (language === 'ar' ? ' ★ الحالي' : ' ★ Current') : ''}
+                        </option>
+                      ))
+                    ) : (
+                      Array.from({ length: 12 }, (_, i) => i + 1).map(wkNum => (
+                        <option key={wkNum} value={wkNum}>
+                          {language === 'ar' ? `الأسبوع الدراسي ${wkNum}` : `Instructional Week ${wkNum}`}
+                        </option>
+                      ))
+                    )}
+                  </select>
+
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    {(activeInstructionalWeeks && activeInstructionalWeeks.length > 0 ? activeInstructionalWeeks.slice(0, 6) : [1, 2, 3, 4, 5, 6]).map((wk) => {
+                      const num = typeof wk === 'number' ? wk : wk.weekNumber;
+                      const isSelected = formWeekNumber === num;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setFormWeekNumber(num)}
+                          className={`text-[10px] px-2 py-1 font-bold border transition-colors cursor-pointer rounded-none whitespace-nowrap ${
+                            isSelected
+                              ? 'bg-[#854d2b] text-[#faedd9] border-[#854d2b]'
+                              : 'bg-white text-[#635043] border-[#d8c8ba] hover:bg-[#faedd9]'
+                          }`}
+                        >
+                          {language === 'ar' ? `أسبوع ${num}` : `Wk ${num}`}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1573,58 +1688,6 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                 </div>
               </div>
 
-              {/* Status and Duration Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#fbf9f6] p-3 border border-[#e5dad0]">
-                {/* Status */}
-                <div>
-                  <label className="block text-xs font-bold text-[#1b110b] mb-1">
-                    {language === 'ar' ? 'حالة الإنجاز:' : 'Status:'}
-                  </label>
-                  <select
-                    id="form-status-select"
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as ActivityStatus)}
-                    className="w-full bg-white border border-[#d8c8ba] text-xs font-bold text-[#1b110b] p-2 rounded-none"
-                  >
-                    <option value="completed">{language === 'ar' ? 'مكتمل بنجاح' : 'Completed'}</option>
-                    <option value="in_progress">{language === 'ar' ? 'قيد الإنجاز' : 'In Progress'}</option>
-                    <option value="needs_practice">{language === 'ar' ? 'يحتاج تدريب' : 'Needs Practice'}</option>
-                    <option value="excused">{language === 'ar' ? 'معذور' : 'Excused'}</option>
-                  </select>
-                </div>
-
-                {/* Duration */}
-                <div>
-                  <label className="block text-xs font-bold text-[#1b110b] mb-1">
-                    {language === 'ar' ? 'المدة (بالدقائق):' : 'Duration (mins):'}
-                  </label>
-                  <input
-                    type="number"
-                    id="form-duration-input"
-                    min="5"
-                    step="5"
-                    value={formDuration}
-                    onChange={(e) => setFormDuration(Number(e.target.value))}
-                    className="w-full bg-white border border-[#d8c8ba] text-xs font-bold text-[#1b110b] p-2 rounded-none"
-                  />
-                </div>
-              </div>
-
-              {/* Description & Notes */}
-              <div>
-                <label className="block text-xs font-bold text-[#1b110b] mb-1">
-                  {language === 'ar' ? 'ملاحظات الأستاذ وتوجيهاته:' : 'Teacher Remarks / Notes:'}
-                </label>
-                <textarea
-                  id="form-notes-textarea"
-                  rows={2}
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  placeholder={language === 'ar' ? 'أدخل ملاحظات حول مستوى إتقان الطالب وسلوكه...' : 'Enter feedback regarding performance, tajweed precision, or manners...'}
-                  className="w-full bg-[#fbf9f6] border border-[#d8c8ba] text-xs text-[#1b110b] p-2 rounded-none focus:outline-hidden focus:border-[#854d2b]"
-                />
-              </div>
-
               {/* Modal Actions */}
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e5dad0]">
                 <button
@@ -1710,8 +1773,6 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                           setBatchMarks(tpl.defaultMarks);
                           setBatchMaxMarks(tpl.maxMarks || 10);
                           setBatchPercentage(pct);
-                          setBatchDuration(tpl.durationMinutes);
-                          setBatchNotes(language === 'ar' ? tpl.descriptionAr : tpl.descriptionEn);
                         }}
                         className={`text-left rtl:text-right p-2.5 border text-xs rounded-none transition-all cursor-pointer ${
                           batchTemplateIndex === idx
@@ -1729,11 +1790,71 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                           </div>
                         </div>
                         <span className="text-[10px] text-[#7c695d] block mt-1">
-                          {tpl.durationMinutes} min • {tpl.defaultMarks} / {tpl.maxMarks || 10} marks
+                          {tpl.defaultMarks} / {tpl.maxMarks || 10} {language === 'ar' ? 'درجات' : 'marks'}
                         </span>
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* CURRENT ACADEMIC WEEK SELECTION (Before entering batch scores) */}
+              <div className="bg-[#faedd9]/50 border-2 border-[#df9b52]/60 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-black text-[#854d2b] flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-[#854d2b]" />
+                    <span>{language === 'ar' ? 'اختر الأسبوع الدراسي الحالي (قبل رصد الدرجات):' : 'Select Current Academic Week (Before Entering Scores):'}</span>
+                  </label>
+                  <span className="text-[11px] font-black text-[#2d6639] bg-[#f0f9f1] px-2 py-0.5 border border-[#c4e6c9]">
+                    {language === 'ar' ? `الأسبوع المعتمد: ${batchWeekNumber}` : `Active Week: ${batchWeekNumber}`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    id="batch-current-week-select"
+                    value={batchWeekNumber}
+                    onChange={(e) => setBatchWeekNumber(Number(e.target.value))}
+                    className="w-full bg-white border border-[#caa688] text-xs font-black text-[#854d2b] p-2 rounded-none focus:outline-hidden focus:ring-1 focus:ring-[#854d2b]"
+                  >
+                    {activeInstructionalWeeks && activeInstructionalWeeks.length > 0 ? (
+                      activeInstructionalWeeks.map(wk => (
+                        <option key={wk.id || wk.weekNumber} value={wk.weekNumber}>
+                          {language === 'ar' 
+                            ? `${wk.labelAr} (${wk.datesFormattedAr})` 
+                            : `${wk.labelEn} (${wk.datesFormattedEn})`}
+                          {wk.status === 'current' ? (language === 'ar' ? ' ★ الحالي' : ' ★ Current') : ''}
+                        </option>
+                      ))
+                    ) : (
+                      Array.from({ length: 12 }, (_, i) => i + 1).map(wkNum => (
+                        <option key={wkNum} value={wkNum}>
+                          {language === 'ar' ? `الأسبوع الدراسي ${wkNum}` : `Instructional Week ${wkNum}`}
+                        </option>
+                      ))
+                    )}
+                  </select>
+
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    {(activeInstructionalWeeks && activeInstructionalWeeks.length > 0 ? activeInstructionalWeeks.slice(0, 6) : [1, 2, 3, 4, 5, 6]).map((wk) => {
+                      const num = typeof wk === 'number' ? wk : wk.weekNumber;
+                      const isSelected = batchWeekNumber === num;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setBatchWeekNumber(num)}
+                          className={`text-[10px] px-2 py-1 font-bold border transition-colors cursor-pointer rounded-none whitespace-nowrap ${
+                            isSelected
+                              ? 'bg-[#854d2b] text-[#faedd9] border-[#854d2b]'
+                              : 'bg-white text-[#635043] border-[#d8c8ba] hover:bg-[#faedd9]'
+                          }`}
+                        >
+                          {language === 'ar' ? `أسبوع ${num}` : `Wk ${num}`}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1809,36 +1930,6 @@ export const DailyActivitiesTrackerView: React.FC<DailyActivitiesTrackerViewProp
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
-
-              {/* Status and Duration */}
-              <div className="grid grid-cols-2 gap-3 bg-[#fbf9f6] p-3 border border-[#e5dad0]">
-                <div>
-                  <label className="block text-xs font-bold text-[#1b110b] mb-1">
-                    {language === 'ar' ? 'الحالة:' : 'Status:'}
-                  </label>
-                  <select
-                    value={batchStatus}
-                    onChange={(e) => setBatchStatus(e.target.value as ActivityStatus)}
-                    className="w-full bg-white border border-[#d8c8ba] text-xs font-bold text-[#1b110b] p-2 rounded-none"
-                  >
-                    <option value="completed">{language === 'ar' ? 'مكتمل بنجاح' : 'Completed'}</option>
-                    <option value="in_progress">{language === 'ar' ? 'قيد الإنجاز' : 'In Progress'}</option>
-                    <option value="needs_practice">{language === 'ar' ? 'يحتاج تدريب' : 'Needs Practice'}</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#1b110b] mb-1">
-                    {language === 'ar' ? 'المدة (دقيقة):' : 'Duration (min):'}
-                  </label>
-                  <input
-                    type="number"
-                    value={batchDuration}
-                    onChange={(e) => setBatchDuration(Number(e.target.value))}
-                    className="w-full bg-white border border-[#d8c8ba] text-xs font-bold text-[#1b110b] p-2 rounded-none text-center"
-                  />
                 </div>
               </div>
 

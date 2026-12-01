@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ClassProvider } from './context/ClassContext';
+import { ClassProvider, useClass } from './context/ClassContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -16,14 +16,22 @@ import { DailyActivitiesTrackerView } from './components/DailyActivitiesTrackerV
 import { WeeklyReportsView } from './components/WeeklyReportsView';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
 import { HomepageView } from './components/HomepageView';
+import { AuthView } from './components/AuthView';
+import { StudentPortalView } from './components/StudentPortalView';
+import { NavigationBackBar } from './components/NavigationBackBar';
 import { BottomNavigation } from './components/BottomNavigation';
 import { SettingsModal } from './components/SettingsModal';
 import { ACADEMY_LOGO_URL, ACADEMY_LOGO_FALLBACK } from './components/AcademyLogo';
 
+type ScreenView = 'homepage' | 'auth' | 'app';
+
 const MainContent: React.FC = () => {
-  const { isAuthenticated } = useAuth();
-  const [viewingHomepage, setViewingHomepage] = useState(false);
+  const { isAuthenticated, isStudent, user, logout } = useAuth();
+  const { clearAllDemoData } = useClass();
+  const [currentScreen, setCurrentScreen] = useState<ScreenView>('homepage');
+  const [previewStudentId, setPreviewStudentId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [navHistory, setNavHistory] = useState<ActiveTab[]>(['overview']);
   const [studentRecordsSubTab, setStudentRecordsSubTab] = useState<'roster' | 'activities'>('roster');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -35,7 +43,8 @@ const MainContent: React.FC = () => {
   const [isQuranModalOpen, setIsQuranModalOpen] = useState(false);
   const { language, isRTL } = useLanguage();
 
-  if (!isAuthenticated || viewingHomepage) {
+  // 1. If user is on Homepage
+  if (currentScreen === 'homepage') {
     return (
       <AnimatePresence mode="wait">
         <motion.div
@@ -43,46 +52,160 @@ const MainContent: React.FC = () => {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, scale: 0.98 }}
-          transition={{ duration: 0.5 }}
+          transition={{ duration: 0.4 }}
           className="w-full"
         >
-          <HomepageView onEnterDashboard={() => setViewingHomepage(false)} />
+          <HomepageView 
+            onEnterDashboard={() => {
+              if (isAuthenticated) {
+                setCurrentScreen('app');
+              } else {
+                setCurrentScreen('auth');
+              }
+            }} 
+            onOpenAuth={() => setCurrentScreen('auth')}
+          />
         </motion.div>
       </AnimatePresence>
     );
   }
 
-  const handleSelectTab = (tab: ActiveTab) => {
+  // 2. If user is on Dedicated Authentication Page
+  if (currentScreen === 'auth' || (!isAuthenticated && currentScreen === 'app')) {
+    return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key="auth-view-container"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.4 }}
+          className="w-full"
+        >
+          <AuthView 
+            onEnterDashboard={() => {
+              setCurrentScreen('app');
+              setActiveTab('overview');
+            }} 
+            onReturnToHomepage={() => setCurrentScreen('homepage')}
+          />
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
+
+  // 3. If an authenticated student user, render their personal Student Portal directly
+  if (isAuthenticated && isStudent && user?.studentId) {
+    return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key="student-portal-container"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.4 }}
+          className="w-full"
+        >
+          <StudentPortalView 
+            studentId={user.studentId}
+            onLogout={logout}
+            onReturnHome={() => setCurrentScreen('homepage')}
+          />
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
+
+  // 4. If teacher is previewing a student portal
+  if (previewStudentId) {
+    return (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key="student-portal-preview-container"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.4 }}
+          className="w-full"
+        >
+          <StudentPortalView 
+            studentId={previewStudentId}
+            onLogout={() => setPreviewStudentId(null)}
+            onReturnHome={() => setPreviewStudentId(null)}
+          />
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
+
+  // Navigation handlers tracking history
+  const handleSelectTab = (tab: ActiveTab, subTab?: 'roster' | 'activities') => {
     if (tab === 'activities') {
+      if (activeTab !== 'students' || studentRecordsSubTab !== 'activities') {
+        setNavHistory(prev => [...prev, activeTab]);
+      }
       setStudentRecordsSubTab('activities');
       setActiveTab('students');
     } else {
+      if (tab !== activeTab) {
+        setNavHistory(prev => [...prev, activeTab]);
+      }
       setActiveTab(tab);
+      if (subTab) {
+        setStudentRecordsSubTab(subTab);
+      }
     }
     if (tab !== 'quran') {
       setIsQuranModalOpen(false);
     }
   };
 
+  const handleGoBack = () => {
+    // If inside student records with subTab === 'activities', first return to roster
+    if (activeTab === 'students' && studentRecordsSubTab === 'activities') {
+      setStudentRecordsSubTab('roster');
+      return;
+    }
+    
+    // Otherwise pop from navigation history
+    if (navHistory.length > 1) {
+      const updatedHistory = [...navHistory];
+      updatedHistory.pop(); // pop current
+      const previous = updatedHistory[updatedHistory.length - 1];
+      setNavHistory(updatedHistory);
+      setActiveTab(previous);
+      setStudentRecordsSubTab('roster');
+    } else {
+      setActiveTab('overview');
+      setStudentRecordsSubTab('roster');
+    }
+  };
+
   const handleOpenQuranLog = (studentId?: string) => {
     setQuranStudentId(studentId);
     setIsQuranModalOpen(true);
-    setActiveTab('quran');
+    handleSelectTab('quran');
   };
 
   const handleOpenEvaluation = (studentId?: string) => {
     if (studentId) {
       setEvalStudentId(studentId);
     }
-    setActiveTab('evaluations');
+    handleSelectTab('evaluations');
   };
 
   const handleOpenWeeklyReport = (studentId?: string) => {
     if (studentId) {
       setReportStudentId(studentId);
     }
-    setActiveTab('weekly_reports');
+    handleSelectTab('weekly_reports');
   };
+
+  const previousTab = navHistory.length > 1 
+    ? navHistory[navHistory.length - 2] 
+    : activeTab !== 'overview' 
+      ? 'overview' 
+      : null;
 
   return (
     <AnimatePresence mode="wait">
@@ -90,7 +213,7 @@ const MainContent: React.FC = () => {
         key="dashboard-view-container"
         initial={{ opacity: 0, scale: 0.99 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
         dir={isRTL ? 'rtl' : 'ltr'}
         className={`min-h-screen bg-[#f7f3ee] dark:bg-[#120c08] text-[#1b110b] dark:text-[#faedd9] flex selection:bg-[#5c351f] selection:text-[#faedd9] transition-colors duration-200 ${
           language === 'ar' ? 'font-arabic text-[15px]' : ''
@@ -105,7 +228,7 @@ const MainContent: React.FC = () => {
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         onOpenQuickLog={() => handleOpenQuranLog()}
-        onOpenHomepage={() => setViewingHomepage(true)}
+        onOpenHomepage={() => setCurrentScreen('homepage')}
       />
 
       {/* Main Content Viewport */}
@@ -136,17 +259,34 @@ const MainContent: React.FC = () => {
           onSelectClass={(cls) => setSelectedClass(cls)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onOpenCalendar={() => handleSelectTab('calendar')}
-          onOpenHomepage={() => setViewingHomepage(true)}
+          onOpenHomepage={() => setCurrentScreen('homepage')}
         />
 
         {/* Main View Area */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 relative z-10 pb-24 lg:pb-8">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-5 relative z-10 pb-24 lg:pb-8">
+          
+          {/* Universal Navigation Back Bar */}
+          <NavigationBackBar 
+            currentTab={activeTab === 'students' && studentRecordsSubTab === 'activities' ? 'activities' : activeTab}
+            previousTab={previousTab}
+            subSection={activeTab === 'students' && studentRecordsSubTab === 'activities' ? 'activities' : null}
+            onBack={handleGoBack}
+            onGoHome={() => {
+              setNavHistory(['overview']);
+              setActiveTab('overview');
+              setStudentRecordsSubTab('roster');
+            }}
+            onNavigateTab={handleSelectTab}
+            onClearDemoData={clearAllDemoData}
+          />
+
           {activeTab === 'overview' && (
             <DashboardOverview 
               onNavigate={handleSelectTab} 
               onOpenQuranLog={handleOpenQuranLog}
               onOpenEvaluation={handleOpenEvaluation}
               onOpenWeeklyReport={handleOpenWeeklyReport}
+              onOpenStudentPortal={(stdId) => setPreviewStudentId(stdId)}
             />
           )}
 

@@ -95,6 +95,7 @@ interface ClassContextType {
   getActivitiesForDate: (date: string) => StudentActivity[];
   getStudentActivities: (studentId: string, date?: string) => StudentActivity[];
   getDailyActivityStats: (date: string) => { totalRecorded: number; completedCount: number; avgMarks: number; studentsCovered: number };
+  clearAllActivities: () => void;
   // Evaluation actions
   saveEvaluation: (evaluation: Omit<DailyEvaluation, 'id'>) => void;
   batchSaveEvaluations: (evaluations: Omit<DailyEvaluation, 'id'>[]) => void;
@@ -131,22 +132,23 @@ interface ClassContextType {
     calculatedAt: string;
   };
   resetAllData: () => void;
+  clearAllDemoData: () => void;
 }
 
 const ClassContext = createContext<ClassContextType | undefined>(undefined);
 
 const STORAGE_KEYS = {
-  STUDENTS: 'al_millah_students_v4',
-  QURAN_LOGS: 'al_millah_quran_logs_v4',
-  ATTENDANCE: 'al_millah_attendance_v4',
-  EVALUATIONS: 'al_millah_evaluations_v5',
-  BEHAVIOR_NOTES: 'al_millah_behavior_notes_v1',
-  ACTIVITIES: 'al_millah_activities_v1',
-  ANNOUNCEMENTS: 'al_millah_announcements_v4',
+  STUDENTS: 'al_millah_students_v5_fresh',
+  QURAN_LOGS: 'al_millah_quran_logs_v5_fresh',
+  ATTENDANCE: 'al_millah_attendance_v5_fresh',
+  EVALUATIONS: 'al_millah_evaluations_v6_fresh',
+  BEHAVIOR_NOTES: 'al_millah_behavior_notes_v2_fresh',
+  ACTIVITIES: 'al_millah_activities_v4_fresh',
+  ANNOUNCEMENTS: 'al_millah_announcements_v5_fresh',
   ACADEMIC_SESSIONS: 'al_millah_academic_sessions_v1',
   CALENDAR_SELECTION: 'al_millah_calendar_selection_v1',
-  WEEKLY_TARGETS: 'al_millah_weekly_targets_v1',
-  DAILY_MEMORIZATION_ENTRIES: 'al_millah_daily_memorization_entries_v1',
+  WEEKLY_TARGETS: 'al_millah_weekly_targets_v2_fresh',
+  DAILY_MEMORIZATION_ENTRIES: 'al_millah_daily_memorization_entries_v2_fresh',
 };
 
 export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -231,14 +233,14 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       } catch (e) {
         console.error('Failed to parse weekly targets', e);
       }
     }
-    return INITIAL_WEEKLY_TARGETS;
+    return [];
   });
 
   useEffect(() => {
@@ -255,14 +257,14 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       } catch (e) {
         console.error('Failed to parse daily memorization entries', e);
       }
     }
-    return INITIAL_DAILY_MEMORIZATION_ENTRIES;
+    return [];
   });
 
   useEffect(() => {
@@ -290,7 +292,13 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [quranLogs, setQuranLogs] = useState<QuranLog[]>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.QURAN_LOGS);
-    return saved ? JSON.parse(saved) : INITIAL_QURAN_LOGS;
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (_) {}
+    }
+    return [];
   });
 
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => {
@@ -298,14 +306,14 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       } catch (e) {
         console.error('Failed to parse attendance', e);
       }
     }
-    return INITIAL_ATTENDANCE;
+    return [];
   });
 
   const [evaluations, setEvaluations] = useState<DailyEvaluation[]>(() => {
@@ -313,19 +321,25 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 10) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       } catch (e) {
         console.error('Failed to parse evaluations', e);
       }
     }
-    return INITIAL_EVALUATIONS;
+    return [];
   });
 
   const [announcements, setAnnouncements] = useState<Announcement[]>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.ANNOUNCEMENTS);
-    return saved ? JSON.parse(saved) : INITIAL_ANNOUNCEMENTS;
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (_) {}
+    }
+    return [];
   });
 
   const [behaviorNotes, setBehaviorNotes] = useState<BehaviorNote[]>(() => {
@@ -340,25 +354,26 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.error('Failed to parse behavior notes', e);
       }
     }
-    return INITIAL_BEHAVIOR_NOTES;
+    return [];
   });
 
   const [activities, setActivities] = useState<StudentActivity[]>(() => {
+    // Clean out any lingering previous demo activities from storage
+    try {
+      localStorage.removeItem('al_millah_activities_v1');
+      localStorage.removeItem('al_millah_activities_v2');
+    } catch (_) {}
+
     const saved = localStorage.getItem(STORAGE_KEYS.ACTIVITIES);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Map any legacy categories to the 6 primary categories
-          return parsed.map((act: StudentActivity) => {
-            let cat = act.activityType;
-            if (cat === ('adhkar_dua' as any) || cat === ('salah_sunnah' as any)) cat = 'adab';
-            else if (cat === ('quran_circle' as any) || cat === ('tajweed_drill' as any)) cat = 'performance';
-            else if (cat === ('islamic_studies' as any)) cat = 'attentiveness';
-            else if (cat === ('wudu_taharah' as any) || cat === ('arabic_calligraphy' as any)) cat = 'neatness';
-            else if (cat === ('adab_service' as any) || cat === ('peer_tutoring' as any)) cat = 'good_manner';
-            return { ...act, activityType: cat };
-          });
+          // Keep only user-inputted activities (filter out old mock items act-001..act-023)
+          const userOnly = parsed.filter((act: StudentActivity) => 
+            act && act.id && !act.id.startsWith('act-0')
+          );
+          return userOnly;
         }
       } catch (e) {
         console.error('Failed to parse activities', e);
@@ -635,6 +650,17 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       avgMarks,
       studentsCovered: uniqueStudents.size
     };
+  };
+
+  const clearAllActivities = () => {
+    setActivities([]);
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify([]));
+      localStorage.removeItem('al_millah_activities_v1');
+      localStorage.removeItem('al_millah_activities_v2');
+    } catch (e) {
+      console.error('Failed to clear activities', e);
+    }
   };
 
   // Announcements
@@ -1385,18 +1411,39 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return DatabaseService.calculateStudentWeeklyProgress(target, dailyMemorizationEntries);
   };
 
+  const clearAllDemoData = () => {
+    setAttendance([]);
+    setQuranLogs([]);
+    setEvaluations([]);
+    setBehaviorNotes([]);
+    setActivities([]);
+    setAnnouncements([]);
+    setWeeklyTargets([]);
+    setDailyMemorizationEntries([]);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.ATTENDANCE);
+      localStorage.removeItem(STORAGE_KEYS.QURAN_LOGS);
+      localStorage.removeItem(STORAGE_KEYS.EVALUATIONS);
+      localStorage.removeItem(STORAGE_KEYS.BEHAVIOR_NOTES);
+      localStorage.removeItem(STORAGE_KEYS.ACTIVITIES);
+      localStorage.removeItem(STORAGE_KEYS.ANNOUNCEMENTS);
+      localStorage.removeItem(STORAGE_KEYS.WEEKLY_TARGETS);
+      localStorage.removeItem(STORAGE_KEYS.DAILY_MEMORIZATION_ENTRIES);
+      // Clean previous versions too
+      localStorage.removeItem('al_millah_attendance_v4');
+      localStorage.removeItem('al_millah_quran_logs_v4');
+      localStorage.removeItem('al_millah_evaluations_v5');
+      localStorage.removeItem('al_millah_activities_v1');
+      localStorage.removeItem('al_millah_activities_v2');
+      localStorage.removeItem('al_millah_activities_v3');
+      localStorage.removeItem('al_millah_weekly_targets_v1');
+      localStorage.removeItem('al_millah_daily_memorization_entries_v1');
+    } catch (_) {}
+  };
+
   const resetAllData = () => {
+    clearAllDemoData();
     setStudents(INITIAL_STUDENTS);
-    setQuranLogs(INITIAL_QURAN_LOGS);
-    setAttendance(INITIAL_ATTENDANCE);
-    setEvaluations(INITIAL_EVALUATIONS);
-    setBehaviorNotes(INITIAL_BEHAVIOR_NOTES);
-    setActivities(INITIAL_ACTIVITIES);
-    setAnnouncements(INITIAL_ANNOUNCEMENTS);
-    setAcademicSessions(INITIAL_ACADEMIC_SESSIONS);
-    setWeeklyTargets(INITIAL_WEEKLY_TARGETS);
-    setDailyMemorizationEntries(INITIAL_DAILY_MEMORIZATION_ENTRIES);
-    localStorage.clear();
   };
 
   return (
@@ -1411,6 +1458,7 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         announcements,
         selectedDate,
         setSelectedDate,
+        clearAllDemoData,
         // Academic Calendar & Sessions (Phase 2)
         academicSessions,
         activeSession,
@@ -1460,6 +1508,7 @@ export const ClassProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         getActivitiesForDate,
         getStudentActivities,
         getDailyActivityStats,
+        clearAllActivities,
         saveEvaluation,
         batchSaveEvaluations,
         getStudentEvaluation,
