@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../utils/apiClient';
 import {
   SpokenAIFeedback,
   ReferenceRecitationAudio,
@@ -250,13 +251,9 @@ export const SpokenFeedbackPlayer: React.FC<SpokenFeedbackPlayerProps> = ({
     setReviewMessage(null);
 
     try {
-      const token = user?.token || localStorage.getItem('almillah_auth_token');
-      const res = await fetch('/api/teacher/spoken-feedback-review', {
+      const data = await apiFetch<{ spokenFeedback?: SpokenAIFeedback }>('/api/teacher/spoken-feedback-review', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        token: user?.token,
         body: JSON.stringify({
           attemptId,
           action,
@@ -264,12 +261,6 @@ export const SpokenFeedbackPlayer: React.FC<SpokenFeedbackPlayerProps> = ({
         })
       });
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to submit teacher review.');
-      }
-
-      const data = await res.json();
       if (data.spokenFeedback && onFeedbackUpdated) {
         onFeedbackUpdated(data.spokenFeedback);
       }

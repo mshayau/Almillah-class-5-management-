@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../utils/apiClient';
 import {
   TajweedAssessmentResult,
   TajweedIssue,
@@ -72,13 +73,9 @@ export const TajweedAssessmentViewer: React.FC<TajweedAssessmentViewerProps> = (
 
     setIsReviewingId(issueId);
     try {
-      const token = user?.token || localStorage.getItem('almillah_auth_token');
-      const res = await fetch('/api/teacher/tajweed-review', {
+      const result = await apiFetch<{ tajweed?: TajweedAssessmentResult }>('/api/teacher/tajweed-review', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        token: user?.token,
         body: JSON.stringify({
           attemptId,
           issueId,
@@ -87,12 +84,6 @@ export const TajweedAssessmentViewer: React.FC<TajweedAssessmentViewerProps> = (
         })
       });
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to update teacher review.');
-      }
-
-      const result = await res.json();
       if (result.tajweed && onTajweedUpdated) {
         onTajweedUpdated(result.tajweed);
       }

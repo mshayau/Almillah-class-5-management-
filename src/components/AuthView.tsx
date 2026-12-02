@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth, AUTHORIZED_EMAIL, AUTHORIZED_PASSWORD } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { 
@@ -23,7 +23,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ACADEMY_LOGO_URL, ACADEMY_LOGO_FALLBACK } from './AcademyLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { INITIAL_STUDENTS } from '../data/initialData';
-import { DEFAULT_STUDENT_PASSWORD } from '../data/studentCredentials';
 
 interface AuthViewProps {
   onEnterDashboard: () => void;
@@ -36,14 +35,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
   onEnterDashboard,
   onReturnToHomepage
 }) => {
-  const { login, loginAsStudent } = useAuth();
+  const { login } = useAuth();
   const { language, toggleLanguage, isRTL } = useLanguage();
   const { isDark } = useTheme();
 
   // Role selector: 'student' or 'teacher' (defaults to 'student' matching reference image)
   const [activeRole, setActiveRole] = useState<AuthRole>('student');
   const [identifier, setIdentifier] = useState('std-001');
-  const [password, setPassword] = useState(DEFAULT_STUDENT_PASSWORD);
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -59,12 +58,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleRoleChange = (role: AuthRole) => {
     setActiveRole(role);
     setErrorMessage(null);
+    setPassword('');
     if (role === 'student') {
       setIdentifier('std-001');
-      setPassword(DEFAULT_STUDENT_PASSWORD);
     } else {
-      setIdentifier(AUTHORIZED_EMAIL);
-      setPassword(AUTHORIZED_PASSWORD);
+      setIdentifier('mohdshayau46@gmail.com');
     }
   };
 
@@ -98,19 +96,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
     }
   };
 
-  // 1-Click quick account selector for testing
+  // Account selector fills identifier only; user supplies password for server verification
   const handleQuickSelectStudent = (stdId: string) => {
     setActiveRole('student');
     setIdentifier(stdId);
-    setPassword(DEFAULT_STUDENT_PASSWORD);
+    setPassword('');
     setIsAccountModalOpen(false);
     setErrorMessage(null);
   };
 
-  const handleQuickSelectTeacher = (email: string, pass: string) => {
+  const handleQuickSelectTeacher = (email: string) => {
     setActiveRole('teacher');
     setIdentifier(email);
-    setPassword(pass);
+    setPassword('');
     setIsAccountModalOpen(false);
     setErrorMessage(null);
   };
@@ -551,15 +549,15 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <div className="space-y-1.5">
                     <button
                       type="button"
-                      onClick={() => handleQuickSelectTeacher(AUTHORIZED_EMAIL, AUTHORIZED_PASSWORD)}
+                      onClick={() => handleQuickSelectTeacher('mohdshayau46@gmail.com')}
                       className="w-full text-left rtl:text-right p-2.5 rounded-xl border border-[#DFD1C1] hover:border-[#422416] hover:bg-[#F8F3EB] dark:hover:bg-[#24150e] transition text-xs font-medium cursor-pointer"
                     >
                       <span className="font-bold block text-current">Ustadh Muhammad Shaya'u (Supervisor)</span>
-                      <span className="text-[10px] text-[#78695E] block">{AUTHORIZED_EMAIL}</span>
+                      <span className="text-[10px] text-[#78695E] block">mohdshayau46@gmail.com</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleQuickSelectTeacher('admin@almillah.edu.ng', AUTHORIZED_PASSWORD)}
+                      onClick={() => handleQuickSelectTeacher('admin@almillah.edu.ng')}
                       className="w-full text-left rtl:text-right p-2.5 rounded-xl border border-[#DFD1C1] hover:border-[#422416] hover:bg-[#F8F3EB] dark:hover:bg-[#24150e] transition text-xs font-medium cursor-pointer"
                     >
                       <span className="font-bold block text-current">School Administration Office</span>
@@ -611,8 +609,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   </strong>
                   <p>
                     {language === 'ar'
-                      ? 'كلمة المرور الافتراضية الموحدة لجميع الطلاب هي: student123. إذا تم تغييرها ونسيتها، يرجى مراجعة أستاذ الحلقة الشيخ أ. محمد شايعو لإعادة تعيينها.'
-                      : 'Default password for all students is student123. If changed or forgotten, please ask your Halaqah supervisor (Ustadh Muhammad Shaya\'u) to reset your PIN.'}
+                      ? 'إذا نسيت كلمة المرور أو رمز الدخول الخاص بك، يرجى مراجعة أستاذ الحلقة الشيخ أ. محمد شايعو لإعادة تعيينه.'
+                      : 'If you have forgotten your student portal password or PIN, please ask your Halaqah supervisor (Ustadh Muhammad Shaya\'u) to reset it for you.'}
                   </p>
                 </div>
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch, getStoredAuthToken } from '../utils/apiClient';
 import { Student, StudentWeeklyTarget, RecitationPracticeAttempt, RecitationAssessmentResult } from '../types';
 import { VERIFIED_SURAHS, getSurahByNumber, getPageForAyah } from '../data/quranReferenceData';
 import { getQuranPassage, QuranPassageResult, toArabicNumeral } from '../data/quranTextData';
@@ -122,19 +123,15 @@ export const AIRecitationTutor: React.FC<AIRecitationTutorProps> = ({
   useEffect(() => {
     async function fetchAttempts() {
       try {
-        const token = user?.token || localStorage.getItem('almillah_auth_token');
+        const token = user?.token || getStoredAuthToken();
         if (!token) return;
 
-        const res = await fetch(`/api/student/practice-attempts?studentId=${student.id}`, {
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.attempts)) {
-            setPracticeAttempts(data.attempts);
-          }
+        const data = await apiFetch<{ success: boolean; attempts?: RecitationPracticeAttempt[] }>(
+          `/api/student/practice-attempts?studentId=${encodeURIComponent(student.id)}`,
+          { token }
+        );
+        if (data.success && Array.isArray(data.attempts)) {
+          setPracticeAttempts(data.attempts);
         }
       } catch (e) {
         console.warn('Could not fetch practice attempts from server:', e);
@@ -404,30 +401,23 @@ export const AIRecitationTutor: React.FC<AIRecitationTutorProps> = ({
         }
       }
 
-      const token = user?.token || localStorage.getItem('almillah_auth_token');
-      const res = await fetch('/api/student/assess-recitation', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          studentId: student.id,
-          surahNumber: selectedSurahNumber,
-          ayahStart: startAyah,
-          ayahEnd: endAyah,
-          audioBase64: base64Audio || recordedAudioUrl,
-          audioMimeType: recordedBlob?.type || 'audio/webm',
-          durationSeconds: recordingDuration
-        })
-      });
+      const data = await apiFetch<{ assessment?: RecitationAssessmentResult }>(
+        '/api/student/assess-recitation',
+        {
+          method: 'POST',
+          token: user?.token,
+          body: JSON.stringify({
+            studentId: student.id,
+            surahNumber: selectedSurahNumber,
+            ayahStart: startAyah,
+            ayahEnd: endAyah,
+            audioBase64: base64Audio || recordedAudioUrl,
+            audioMimeType: recordedBlob?.type || 'audio/webm',
+            durationSeconds: recordingDuration
+          })
+        }
+      );
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Failed to complete recitation assessment.');
-      }
-
-      const data = await res.json();
       if (data.assessment) {
         setCurrentAssessment(data.assessment);
       }
@@ -453,31 +443,24 @@ export const AIRecitationTutor: React.FC<AIRecitationTutorProps> = ({
     setAssessmentError(null);
 
     try {
-      const token = user?.token || localStorage.getItem('almillah_auth_token');
-      const res = await fetch('/api/student/assess-recitation', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          attemptId: attempt.id,
-          studentId: attempt.studentId,
-          surahNumber: attempt.surahNumber,
-          ayahStart: attempt.ayahStart,
-          ayahEnd: attempt.ayahEnd,
-          audioBase64: attempt.audioUrl,
-          audioMimeType: attempt.audioMimeType || 'audio/webm',
-          durationSeconds: attempt.durationSeconds
-        })
-      });
+      const data = await apiFetch<{ assessment?: RecitationAssessmentResult }>(
+        '/api/student/assess-recitation',
+        {
+          method: 'POST',
+          token: user?.token,
+          body: JSON.stringify({
+            attemptId: attempt.id,
+            studentId: attempt.studentId,
+            surahNumber: attempt.surahNumber,
+            ayahStart: attempt.ayahStart,
+            ayahEnd: attempt.ayahEnd,
+            audioBase64: attempt.audioUrl,
+            audioMimeType: attempt.audioMimeType || 'audio/webm',
+            durationSeconds: attempt.durationSeconds
+          })
+        }
+      );
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to assess saved recording.');
-      }
-
-      const data = await res.json();
       if (data.assessment) {
         setPracticeAttempts(prev =>
           prev.map(a => (a.id === attempt.id ? { ...a, assessment: data.assessment } : a))
@@ -515,7 +498,6 @@ export const AIRecitationTutor: React.FC<AIRecitationTutorProps> = ({
         }
       }
 
-      const token = user?.token || localStorage.getItem('almillah_auth_token');
       const startPage = getPageForAyah(selectedSurahNumber, startAyah);
       const endPage = getPageForAyah(selectedSurahNumber, endAyah);
 
@@ -531,31 +513,24 @@ export const AIRecitationTutor: React.FC<AIRecitationTutorProps> = ({
         endPage,
         totalAyahs: endAyah - startAyah + 1,
         durationSeconds: recordingDuration,
-        audioUrl: base64Audio || recordedAudioUrl,
+        audioUrl: base64Audio || recordedAudioUrl || undefined,
         audioMimeType: recordedBlob?.type || 'audio/webm',
         weeklyTargetId: activeTarget?.id,
         notes: studentNotes,
-        status: 'submitted_for_review',
+        status: 'submitted_for_review' as const,
         studentConsentGranted: true,
         retentionNoticeAcknowledged: true,
         assessment: currentAssessment || undefined
       };
 
-      const res = await fetch('/api/student/practice-attempts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Server rejected recitation submission.');
-      }
-
-      const result = await res.json();
+      const result = await apiFetch<{ attempt?: RecitationPracticeAttempt }>(
+        '/api/student/practice-attempts',
+        {
+          method: 'POST',
+          token: user?.token,
+          body: JSON.stringify(payload)
+        }
+      );
       const newAttempt: RecitationPracticeAttempt = result.attempt || {
         ...payload,
         id: `practice-${Date.now()}`,
@@ -591,18 +566,10 @@ export const AIRecitationTutor: React.FC<AIRecitationTutorProps> = ({
   const handleDeleteAttempt = async (attemptId: string) => {
     setIsDeletingId(attemptId);
     try {
-      const token = user?.token || localStorage.getItem('almillah_auth_token');
-      const res = await fetch(`/api/student/practice-attempts/${attemptId}`, {
+      await apiFetch(`/api/student/practice-attempts/${encodeURIComponent(attemptId)}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        token: user?.token
       });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to delete practice recording.');
-      }
 
       setPracticeAttempts(prev => prev.filter(a => a.id !== attemptId));
       if (playingAttemptId === attemptId) {

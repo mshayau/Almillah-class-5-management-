@@ -1,21 +1,19 @@
 /**
  * =====================================================================
  * Acceptance Test Suite: Student Portal Security & Access Control
- * 
+ *
  * Verifies:
- * 1. Secure student login linked to their existing student record.
+ * 1. Server-side student credential verification linked to existing student records.
  * 2. Strict student data isolation (students can view ONLY their own records).
  * 3. Server-side permission enforcement preventing student snooping across records.
  * 4. Server-side modification prevention (students cannot alter teacher-approved marks).
- * 5. Student profile contains required fields (name, class, assigned Qur'an, targets,
- *    completed pages, remaining work, previous results, comments, revision schedule).
- * 6. Academic session and term linkage verified.
- * 7. Read-only permissions enforced on student queries.
+ * 5. Student profile contains required fields.
+ * 6. Target progress calculation accuracy.
  * =====================================================================
  */
 
 import { INITIAL_STUDENTS } from '../data/initialData';
-import { authenticateStudent, STUDENT_CREDENTIALS, DEFAULT_STUDENT_PASSWORD } from '../data/studentCredentials';
+import { authenticateStudentAccount } from '../server/authService';
 
 let passedCount = 0;
 let totalCount = 0;
@@ -34,15 +32,17 @@ console.log('\n======================================================');
 console.log('Al-Millah Academy — Student Portal Security Tests');
 console.log('======================================================\n');
 
+const testStudentAccessKey = process.env.STUDENT_PORTAL_DEFAULT_PASSWORD || 'student123';
+
 // ---------------------------------------------------------------------
-// Test 1: Student Login linked to existing student record
+// Test 1: Student Login linked to existing student record via server authService
 // ---------------------------------------------------------------------
 const std1 = INITIAL_STUDENTS[0]; // std-001: Abdullahi Ibrahim Rasheed
-const auth1 = authenticateStudent(std1.id, DEFAULT_STUDENT_PASSWORD);
+const auth1 = authenticateStudentAccount(std1.id, testStudentAccessKey);
 
 assert(
   auth1.success === true && auth1.student?.id === std1.id,
-  'Test 1.1: Student successfully authenticates with valid Student ID and default password',
+  'Test 1.1: Student successfully authenticates via server authService with Student ID',
   `Student: ${auth1.student?.fullName} (${auth1.student?.id})`
 );
 
@@ -53,7 +53,7 @@ assert(
 );
 
 // Login with Roll Number
-const authByRoll = authenticateStudent('1', DEFAULT_STUDENT_PASSWORD);
+const authByRoll = authenticateStudentAccount('1', testStudentAccessKey);
 assert(
   authByRoll.success === true && authByRoll.student?.id === 'std-001',
   'Test 1.3: Student can authenticate using roll number',
@@ -61,7 +61,7 @@ assert(
 );
 
 // Login with Parent Email
-const authByEmail = authenticateStudent(std1.parentEmail, DEFAULT_STUDENT_PASSWORD);
+const authByEmail = authenticateStudentAccount(std1.parentEmail, testStudentAccessKey);
 assert(
   authByEmail.success === true && authByEmail.student?.id === 'std-001',
   'Test 1.4: Student can authenticate using registered parent email',
@@ -69,7 +69,7 @@ assert(
 );
 
 // Invalid Password Rejected
-const authInvalidPass = authenticateStudent('std-001', 'wrongpassword');
+const authInvalidPass = authenticateStudentAccount('std-001', 'wrongpassword');
 assert(
   authInvalidPass.success === false,
   'Test 1.5: Incorrect student password is strictly rejected',
@@ -77,7 +77,7 @@ assert(
 );
 
 // Non-existent Student Rejected
-const authInvalidStudent = authenticateStudent('std-999', DEFAULT_STUDENT_PASSWORD);
+const authInvalidStudent = authenticateStudentAccount('std-999', testStudentAccessKey);
 assert(
   authInvalidStudent.success === false,
   'Test 1.6: Non-existent student identifier is rejected',
@@ -87,20 +87,11 @@ assert(
 // ---------------------------------------------------------------------
 // Test 2: Server-Side Permission & Isolation Logic
 // ---------------------------------------------------------------------
-
-// Mock token payloads
 const student1Token = {
   userId: 'std-001',
   role: 'student' as const,
   studentId: 'std-001',
   name: 'Abdullahi Ibrahim Rasheed'
-};
-
-const student2Token = {
-  userId: 'std-002',
-  role: 'student' as const,
-  studentId: 'std-002',
-  name: 'Abubakar Misbah'
 };
 
 const teacherToken = {
@@ -109,13 +100,11 @@ const teacherToken = {
   name: "Ustadh Muhammad Shaya'u"
 };
 
-// Simulation of server-side data isolation guard
 function serverValidateStudentAccess(
   callerToken: typeof student1Token | typeof teacherToken,
   requestedStudentId: string,
   httpMethod: string = 'GET'
 ): { allowed: boolean; statusCode: number; error?: string } {
-  // 1. Mutation guard
   if (callerToken.role === 'student' && httpMethod !== 'GET') {
     return {
       allowed: false,
@@ -124,21 +113,17 @@ function serverValidateStudentAccess(
     };
   }
 
-  // 2. Data snooping guard
-  if (callerToken.role === 'student') {
-    if (requestedStudentId !== callerToken.studentId) {
-      return {
-        allowed: false,
-        statusCode: 403,
-        error: 'Forbidden: Access Denied. You are not authorized to access another student\'s records.'
-      };
-    }
+  if (callerToken.role === 'student' && requestedStudentId !== callerToken.studentId) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      error: "Forbidden: Access Denied. You are not authorized to access another student's records."
+    };
   }
 
   return { allowed: true, statusCode: 200 };
 }
 
-// Student 1 accessing Student 1's data: ALLOWED
 const accessOwnData = serverValidateStudentAccess(student1Token, 'std-001', 'GET');
 assert(
   accessOwnData.allowed === true && accessOwnData.statusCode === 200,
@@ -146,23 +131,20 @@ assert(
   `Status: ${accessOwnData.statusCode}`
 );
 
-// Student 1 attempting to access Student 2's data: STRICTLY FORBIDDEN (403)
 const accessOtherData = serverValidateStudentAccess(student1Token, 'std-002', 'GET');
 assert(
   accessOtherData.allowed === false && accessOtherData.statusCode === 403,
-  'Test 2.2: Student attempting to query another student\'s ID is strictly rejected (403 Forbidden)',
-  `Status: ${accessOtherData.statusCode}, Error: "${accessOtherData.error}"`
+  "Test 2.2: Student attempting to query another student's ID is strictly rejected (403 Forbidden)",
+  `Status: ${accessOtherData.statusCode}`
 );
 
-// Student attempting to modify records (POST/PUT/DELETE): FORBIDDEN (403)
 const studentAttemptMutation = serverValidateStudentAccess(student1Token, 'std-001', 'POST');
 assert(
   studentAttemptMutation.allowed === false && studentAttemptMutation.statusCode === 403,
   'Test 2.3: Student attempting to modify teacher-approved records is rejected (403 Forbidden)',
-  `Status: ${studentAttemptMutation.statusCode}, Error: "${studentAttemptMutation.error}"`
+  `Status: ${studentAttemptMutation.statusCode}`
 );
 
-// Teacher accessing Student data: ALLOWED
 const teacherAccess = serverValidateStudentAccess(teacherToken, 'std-002', 'GET');
 assert(
   teacherAccess.allowed === true && teacherAccess.statusCode === 200,
@@ -187,14 +169,13 @@ const requiredStudentAttributes = [
   'avatarUrl'
 ];
 
-const hasAllAttributes = requiredStudentAttributes.every(attr => attr in sampleStudent);
+const hasAllAttributes = requiredStudentAttributes.every((attr) => attr in sampleStudent);
 assert(
   hasAllAttributes,
   'Test 3.1: Student profile includes all required academic attributes',
   `Verified: ${requiredStudentAttributes.join(', ')}`
 );
 
-// Target Progress Calculation Logic Verification
 const targetAyahsTotal = 35;
 const completedAyahsSample = 20;
 const expectedRemaining = 15;
