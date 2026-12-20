@@ -35,13 +35,48 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK API 36 and Build Tools
+      - name: Configure preinstalled Android SDK and accept licenses
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "Preinstalled Android SDK not found at $SDK_DIR"
+            exit 1
+          fi
+
+          # Persist SDK variables for all subsequent steps (including Gradle)
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+          # Add command-line tools and platform-tools to PATH
+          CMDLINE_BIN="$SDK_DIR/cmdline-tools/latest/bin"
+          if [ ! -x "$CMDLINE_BIN/sdkmanager" ]; then
+            CMDLINE_BIN="$(find "$SDK_DIR/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1 | xargs dirname)"
+          fi
+          echo "$CMDLINE_BIN" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$CMDLINE_BIN:$SDK_DIR/platform-tools:$PATH"
+
+          echo "Using sdkmanager from: $(command -v sdkmanager)"
+
+          # Automatically accept all Android SDK licenses without interactive prompts
+          # (disable pipefail temporarily so SIGPIPE from `yes` does not fail the step)
+          set +o pipefail
+          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses > /dev/null
+          LICENSE_EXIT=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$LICENSE_EXIT" -ne 0 ]; then
+            echo "sdkmanager --licenses exited with code $LICENSE_EXIT"
+            exit "$LICENSE_EXIT"
+          fi
+
+          # Install SDK platform and build tools matching android/variables.gradle (API 36)
+          sdkmanager --sdk_root="$SDK_DIR" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Install npm dependencies
         run: npm ci
