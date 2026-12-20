@@ -1,4 +1,4 @@
-package ng.edu.almillah.classmanagement;
+package ng.edu.almillah.class5;
 
 import com.getcapacitor.BridgeActivity;
 
