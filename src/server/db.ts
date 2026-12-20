@@ -16,11 +16,20 @@ export interface DatabaseHealthResult {
   timestamp: string;
 }
 
+export interface QueryableClient {
+  query: <T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    values?: readonly unknown[]
+  ) => Promise<QueryResult<T>>;
+  release: (err?: Error | boolean) => void;
+}
+
 export interface QueryablePool {
   query: <T extends QueryResultRow = QueryResultRow>(
     text: string,
     values?: readonly unknown[]
   ) => Promise<QueryResult<T>>;
+  connect?: () => Promise<QueryableClient>;
   end: () => Promise<void>;
   on?: (event: 'error', listener: (err: Error) => void) => unknown;
 }
@@ -47,53 +56,108 @@ export function sanitizeDbErrorMessage(err: unknown): string {
 }
 
 /**
- * Resolves TLS/SSL configuration for Neon PostgreSQL and local PostgreSQL environments.
- * - `sslmode=disable` or `PGSSLMODE=disable` -> `false`
+ * Detects Render PostgreSQL internal service hostnames (e.g. `dpg-xxxxxxxxxxxxxxxxxxxx-a`),
+ * which communicate over Render's private regional network without TLS by default.
+ */
+export function isRenderInternalHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase();
+  return /^dpg-[a-z0-9-]+-a$/i.test(clean);
+}
+
+/**
+ * Detects Render PostgreSQL external public hostnames (e.g. `*.oregon-postgres.render.com`),
+ * which require TLS.
+ */
+export function isRenderExternalHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase();
+  return clean.endsWith('.render.com');
+}
+
+/**
+ * Detects Neon PostgreSQL hostnames (e.g. `ep-cool-forest-123456-pooler.us-east-2.aws.neon.tech`),
+ * which always require TLS/SSL.
+ */
+export function isNeonHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase();
+  return clean === 'neon.tech' || clean.endsWith('.neon.tech');
+}
+
+/**
+ * Resolves TLS/SSL configuration for Neon, Render PostgreSQL (Internal & External), and other PostgreSQL hosts.
+ * - `sslmode=disable`, `ssl=false`, or `PGSSLMODE=disable` -> `false`
+ * - `sslmode=verify-ca|verify-full` or `DATABASE_SSL_REJECT_UNAUTHORIZED=true` -> `{ rejectUnauthorized: true }`
  * - `sslmode=no-verify` or `DATABASE_SSL_REJECT_UNAUTHORIZED=false` -> `{ rejectUnauthorized: false }`
- * - Neon hosts (`*.neon.tech`), `sslmode=require|verify-ca|verify-full`, or production -> `{ rejectUnauthorized: true }`
+ * - Neon hosts (`*.neon.tech`) -> `{ rejectUnauthorized: true }`
+ * - Render Internal Database URL (`dpg-...-a`) without explicit SSL flags -> `false` (private VPC network)
+ * - Render External Database URL (`*.render.com`) -> `{ rejectUnauthorized: false }` unless strict CA verification is requested
+ * - Localhost (`localhost`, `127.0.0.1`, `::1`) without explicit SSL flags -> `false`
+ * - Other remote hosts with `sslmode=require|prefer`, `ssl=true`, or `NODE_ENV=production` -> `{ rejectUnauthorized: true }`
  */
 export function resolveDatabaseSslConfig(connectionString: string): false | DatabaseSslOption {
-  const envSslMode = process.env.PGSSLMODE?.trim().toLowerCase();
-  const rejectOverride = process.env.DATABASE_SSL_REJECT_UNAUTHORIZED?.trim().toLowerCase();
+  const envSslMode = process.env.PGSSLMODE?.trim().toLowerCase() || '';
+  const rejectOverride = process.env.DATABASE_SSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() || '';
 
   let urlSslMode = '';
+  let urlSslFlag = '';
   let hostname = '';
 
   try {
     const parsed = new URL(connectionString);
     hostname = parsed.hostname.toLowerCase();
     urlSslMode = (parsed.searchParams.get('sslmode') || '').trim().toLowerCase();
+    urlSslFlag = (parsed.searchParams.get('ssl') || '').trim().toLowerCase();
   } catch {
-    // Fallback detection if connectionString is non-standard
-    const match = connectionString.match(/sslmode=([a-z-]+)/i);
-    if (match?.[1]) {
-      urlSslMode = match[1].toLowerCase();
+    const modeMatch = connectionString.match(/sslmode=([a-z-]+)/i);
+    if (modeMatch?.[1]) {
+      urlSslMode = modeMatch[1].toLowerCase();
     }
-    if (connectionString.toLowerCase().includes('neon.tech')) {
-      hostname = 'neon.tech';
+    const sslMatch = connectionString.match(/(?:^|[?&])ssl=(true|false)/i);
+    if (sslMatch?.[1]) {
+      urlSslFlag = sslMatch[1].toLowerCase();
     }
   }
 
   const effectiveMode = urlSslMode || envSslMode;
 
-  if (effectiveMode === 'disable') {
+  if (effectiveMode === 'disable' || urlSslFlag === 'false') {
     return false;
+  }
+
+  if (
+    effectiveMode === 'verify-ca' ||
+    effectiveMode === 'verify-full' ||
+    rejectOverride === 'true'
+  ) {
+    return { rejectUnauthorized: true };
   }
 
   if (effectiveMode === 'no-verify' || rejectOverride === 'false') {
     return { rejectUnauthorized: false };
   }
 
-  const isNeonHost = hostname.endsWith('.neon.tech') || hostname === 'neon.tech';
-  const requiresSsl =
-    isNeonHost ||
-    effectiveMode === 'require' ||
-    effectiveMode === 'verify-ca' ||
-    effectiveMode === 'verify-full' ||
-    effectiveMode === 'prefer' ||
-    process.env.NODE_ENV === 'production';
+  const isNeonHost = isNeonHostname(hostname);
+  const isRenderInternal = isRenderInternalHostname(hostname);
+  const isRenderExternal = isRenderExternalHostname(hostname);
+  const isLocalHost =
+    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
 
-  if (requiresSsl) {
+  if (isNeonHost) {
+    return { rejectUnauthorized: true };
+  }
+
+  if (effectiveMode === 'require' || effectiveMode === 'prefer' || urlSslFlag === 'true') {
+    return isRenderExternal ? { rejectUnauthorized: false } : { rejectUnauthorized: true };
+  }
+
+  if (isRenderInternal || isLocalHost) {
+    return false;
+  }
+
+  if (isRenderExternal) {
+    return { rejectUnauthorized: false };
+  }
+
+  if (process.env.NODE_ENV === 'production') {
     return { rejectUnauthorized: true };
   }
 

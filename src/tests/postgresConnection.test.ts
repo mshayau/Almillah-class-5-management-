@@ -50,30 +50,70 @@ async function runTests() {
   const prevJwt = process.env.JWT_SECRET;
   const prevPgSsl = process.env.PGSSLMODE;
   const prevReject = process.env.DATABASE_SSL_REJECT_UNAUTHORIZED;
+  const prevNodeEnv = process.env.NODE_ENV;
 
   process.env.JWT_SECRET =
     process.env.JWT_SECRET || 'al_millah_test_signing_secret_minimum_32_characters_long';
 
   try {
     // -----------------------------------------------------------------
-    // 1. Neon SSL Configuration Resolution
+    // 1. Render PostgreSQL (Internal & External) SSL Resolution
     // -----------------------------------------------------------------
-    const neonSsl = resolveDatabaseSslConfig(
-      'postgresql://user:pass@ep-cool-forest-123456.us-east-2.aws.neon.tech/neondb?sslmode=require'
+    process.env.NODE_ENV = 'production';
+    delete process.env.PGSSLMODE;
+    delete process.env.DATABASE_SSL_REJECT_UNAUTHORIZED;
+
+    const renderInternalSsl = resolveDatabaseSslConfig(
+      'postgresql://almillah_admin:testpass@dpg-cv1234567890abcdef-a/almillah_academy'
     );
     assert(
-      typeof neonSsl === 'object' && neonSsl.rejectUnauthorized === true,
-      '1.1 Neon URL with sslmode=require enables strict SSL',
-      JSON.stringify(neonSsl)
+      renderInternalSsl === false,
+      '1.1 Render Internal Database URL (dpg-*-a) disables SSL over private VPC even in production'
     );
 
-    const neonHostDefault = resolveDatabaseSslConfig(
-      'postgresql://user:pass@ep-cool-forest-123456.eu-central-1.aws.neon.tech/neondb'
+    const renderInternalWithPort = resolveDatabaseSslConfig(
+      'postgresql://almillah_admin:testpass@dpg-cv1234567890abcdef-a:5432/almillah_academy'
     );
     assert(
-      typeof neonHostDefault === 'object' && neonHostDefault.rejectUnauthorized === true,
-      '1.2 Neon hostname enables SSL even if sslmode query param is omitted',
-      JSON.stringify(neonHostDefault)
+      renderInternalWithPort === false,
+      '1.2 Render Internal Database URL with explicit port resolves cleanly without SSL'
+    );
+
+    const renderExternalSsl = resolveDatabaseSslConfig(
+      'postgresql://almillah_admin:testpass@dpg-cv1234567890abcdef-a.oregon-postgres.render.com/almillah_academy'
+    );
+    assert(
+      typeof renderExternalSsl === 'object' && renderExternalSsl.rejectUnauthorized === false,
+      '1.3 Render External Database URL (*.render.com) enables SSL cleanly',
+      JSON.stringify(renderExternalSsl)
+    );
+
+    process.env.NODE_ENV = 'development';
+    const neonHostSsl = resolveDatabaseSslConfig(
+      'postgresql://user:testpass@ep-cool-forest-123456-pooler.us-east-2.aws.neon.tech/neondb'
+    );
+    assert(
+      typeof neonHostSsl === 'object' && neonHostSsl.rejectUnauthorized === true,
+      '1.3b Neon hostname (*.neon.tech) enables strict SSL automatically even in development',
+      JSON.stringify(neonHostSsl)
+    );
+    const neonPoolerSsl = resolveDatabaseSslConfig(
+      'postgresql://user:testpass@ep-cool-forest-123456-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
+    );
+    assert(
+      typeof neonPoolerSsl === 'object' && neonPoolerSsl.rejectUnauthorized === true,
+      '1.3c Neon -pooler URL with sslmode=require&channel_binding=require enables strict SSL',
+      JSON.stringify(neonPoolerSsl)
+    );
+    process.env.NODE_ENV = 'production';
+
+    const explicitRequireSsl = resolveDatabaseSslConfig(
+      'postgresql://user:pass@db.example.com/almillah_academy?sslmode=require'
+    );
+    assert(
+      typeof explicitRequireSsl === 'object' && explicitRequireSsl.rejectUnauthorized === true,
+      '1.4 Explicit sslmode=require enables strict SSL verification',
+      JSON.stringify(explicitRequireSsl)
     );
 
     const disabledSsl = resolveDatabaseSslConfig(
@@ -81,7 +121,7 @@ async function runTests() {
     );
     assert(
       disabledSsl === false,
-      '1.3 Local connection with sslmode=disable disables SSL cleanly'
+      '1.5 Local connection with sslmode=disable disables SSL cleanly'
     );
 
     const noVerifySsl = resolveDatabaseSslConfig(
@@ -89,35 +129,26 @@ async function runTests() {
     );
     assert(
       typeof noVerifySsl === 'object' && noVerifySsl.rejectUnauthorized === false,
-      '1.4 Explicit sslmode=no-verify sets rejectUnauthorized: false'
+      '1.6 Explicit sslmode=no-verify sets rejectUnauthorized: false'
     );
 
-    const poolCfg = buildPoolConfig(
-      'postgresql://user:pass@ep-test.aws.neon.tech/almillah?sslmode=require'
+    const renderPoolCfg = buildPoolConfig(
+      'postgresql://almillah_admin:testpass@dpg-cv1234567890abcdef-a/almillah_academy'
     );
     assert(
-      poolCfg.max === 10 &&
-        poolCfg.connectionTimeoutMillis === 5000 &&
-        typeof poolCfg.ssl === 'object',
-      '1.5 Pool config sets Neon-friendly timeouts, max connections, and SSL'
-    );
-
-    const neonPoolerCfg = buildPoolConfig(
-      'postgresql://user:pass@ep-cool-forest-123456-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
-    );
-    assert(
-      typeof neonPoolerCfg.ssl === 'object' &&
-        neonPoolerCfg.ssl.rejectUnauthorized === true &&
-        neonPoolerCfg.connectionString?.includes('-pooler'),
-      '1.6 Neon -pooler URL with channel_binding=require resolves strict SSL config'
+      renderPoolCfg.max === 10 &&
+        renderPoolCfg.connectionTimeoutMillis === 5000 &&
+        renderPoolCfg.ssl === false &&
+        renderPoolCfg.connectionString?.includes('almillah_academy'),
+      '1.7 Pool config sets Render-friendly timeouts, max connections, and internal SSL=false'
     );
 
     const { Pool } = await import('pg');
-    const instantiatedPool = new Pool(neonPoolerCfg);
+    const instantiatedPool = new Pool(renderPoolCfg);
     await instantiatedPool.end();
     assert(
       typeof instantiatedPool.query === 'function',
-      '1.7 Real pg.Pool instantiates and closes cleanly with Neon connection config'
+      '1.8 Real pg.Pool instantiates and closes cleanly with Render Internal URL config'
     );
 
     // -----------------------------------------------------------------
@@ -215,9 +246,9 @@ async function runTests() {
         `Status: ${unconfRes.status}`
       );
 
-      // 4b. Connected mock pool returns 200 healthy
+      // 4b. Connected mock pool with Render Internal URL returns 200 healthy (private network, SSL false)
       process.env.DATABASE_URL =
-        'postgresql://testuser:testpass@ep-demo.aws.neon.tech/almillah?sslmode=require';
+        'postgresql://almillah_admin:testpass@dpg-demo123456-a/almillah_academy';
       const poolState = { ended: false };
       const healthyMockPool: QueryablePool = {
         async query() {
@@ -235,30 +266,48 @@ async function runTests() {
       };
       setDbPoolForTesting(healthyMockPool);
 
-      const okRes = await fetch(`${baseUrl}/api/health/db`);
-      const okRawText = await okRes.text();
-      const okBody = JSON.parse(okRawText) as {
+      const okInternalRes = await fetch(`${baseUrl}/api/health/db`);
+      const okInternalRawText = await okInternalRes.text();
+      const okInternalBody = JSON.parse(okInternalRawText) as {
         status: string;
         configured: boolean;
         connected: boolean;
         sslEnabled: boolean;
       };
       assert(
-        okRes.status === 200 &&
-          okBody.status === 'healthy' &&
-          okBody.connected === true &&
-          okBody.sslEnabled === true &&
-          !okRawText.includes('testpass') &&
-          !okRawText.includes('ep-demo.aws.neon.tech'),
-        '4.2 GET /api/health/db returns 200 healthy with SSL active and zero secret leakage',
-        `Status: ${okRes.status}`
+        okInternalRes.status === 200 &&
+          okInternalBody.status === 'healthy' &&
+          okInternalBody.connected === true &&
+          okInternalBody.sslEnabled === false &&
+          !okInternalRawText.includes('testpass') &&
+          !okInternalRawText.includes('dpg-demo123456-a'),
+        '4.2 GET /api/health/db returns 200 healthy for Render Internal URL with zero secret leakage',
+        `Status: ${okInternalRes.status}`
       );
 
-      // 4c. Failing mock pool returns 503 without leaking connection details
+      // 4c. Connected mock pool with Render External URL reports sslEnabled: true
+      process.env.DATABASE_URL =
+        'postgresql://almillah_admin:testpass@dpg-demo123456-a.oregon-postgres.render.com/almillah_academy';
+      const okExtRes = await fetch(`${baseUrl}/api/health/db`);
+      const okExtBody = (await okExtRes.json()) as {
+        status: string;
+        connected: boolean;
+        sslEnabled: boolean;
+      };
+      assert(
+        okExtRes.status === 200 &&
+          okExtBody.status === 'healthy' &&
+          okExtBody.connected === true &&
+          okExtBody.sslEnabled === true,
+        '4.3 GET /api/health/db reports sslEnabled=true for Render External URL',
+        `Status: ${okExtRes.status}`
+      );
+
+      // 4d. Failing mock pool returns 503 without leaking connection details
       const failingMockPool: QueryablePool = {
         async query() {
           throw new Error(
-            'password authentication failed for postgresql://testuser:testpass@ep-demo.aws.neon.tech/almillah'
+            'password authentication failed for postgresql://almillah_admin:testpass@dpg-demo123456-a/almillah_academy'
           );
         },
         async end() {
@@ -279,8 +328,8 @@ async function runTests() {
           failBody.status === 'unavailable' &&
           failBody.connected === false &&
           !failRawText.includes('testpass') &&
-          !failRawText.includes('ep-demo.aws.neon.tech'),
-        '4.3 GET /api/health/db returns 503 unavailable with sanitized response on connection error',
+          !failRawText.includes('dpg-demo123456-a'),
+        '4.4 GET /api/health/db returns 503 unavailable with sanitized response on connection error',
         `Message: "${failBody.message}"`
       );
 
@@ -301,6 +350,8 @@ async function runTests() {
     else delete process.env.PGSSLMODE;
     if (prevReject !== undefined) process.env.DATABASE_SSL_REJECT_UNAUTHORIZED = prevReject;
     else delete process.env.DATABASE_SSL_REJECT_UNAUTHORIZED;
+    if (prevNodeEnv !== undefined) process.env.NODE_ENV = prevNodeEnv;
+    else delete process.env.NODE_ENV;
   }
 
   console.log('\n------------------------------------------------------');
